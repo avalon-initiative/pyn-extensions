@@ -9,7 +9,7 @@ import { ActiveFileStatus } from './activeFile';
 import { Resource, Repository } from './repository';
 import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
-import { BranchDoc, branchName, branchNameError, branchPicks, shortId } from './history';
+import { BranchDoc, branchName, branchNameError, branchPicks, refLabel, shortId } from './history';
 import {
   amendArgs,
   hasConflictMarkers,
@@ -511,15 +511,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     })),
     vscode.commands.registerCommand('pyn.openRevision', guard(async (item: RevisionItem) => {
       const uri = item instanceof RevisionItem ? item.revisionUri() : undefined;
-      if (!uri) return;
+      if (!uri || !item.rev.ref) return;
       const name = path.posix.basename(item.rel);
-      await vscode.commands.executeCommand('vscode.open', uri, {}, `${name} (${item.rev.revision})`);
+      await vscode.commands.executeCommand('vscode.open', uri, {}, `${name} (${refLabel(item.rev.ref)})`);
     })),
     vscode.commands.registerCommand('pyn.compareWithWorking', guard(async (item: RevisionItem) => {
       const uri = item instanceof RevisionItem ? item.revisionUri() : undefined;
-      if (!uri) return;
+      if (!uri || !item.rev.ref) return;
       const name = path.posix.basename(item.rel);
-      const title = `${name} (${item.rev.revision}) ↔ ${name} (Working Tree)`;
+      const title = `${name} (${refLabel(item.rev.ref)}) ↔ ${name} (Working Tree)`;
       await vscode.commands.executeCommand('vscode.diff', uri, item.repo.uriOf(item.rel), title);
     })),
     vscode.commands.registerCommand('pyn.commit', guard(commit)),

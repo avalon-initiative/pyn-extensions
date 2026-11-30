@@ -25,3 +25,5 @@
 - Commit (Amend) in the Commit menu: replaces the newest unpublished commit with the staged changes and the message box's
   message (an empty box keeps the commit's message); the CLI's refusal is shown for a published commit or a merge or rebase
   in progress. Hidden with a CLI that does not amend on a pyn server.
+- Unpublished local commits open in the Timeline (Open File at Revision, Compare with Working File and the diff against the
+  version before) with `get --commit`; they stay unopenable with a CLI without it. View Commit shows them in the History view.
