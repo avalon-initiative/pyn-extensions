@@ -39,6 +39,11 @@ Status: development builds only (run from source). Tracked in #3.
   since when and until when.
 - **Locks view** (in the Source Control side bar): every exclusive file, grouped as Locked by You, Locked by Others and Up for
   Grabs, with inline Lock, Unlock and Notify Me When Free. Lock changes arrive live from the server.
+- **Lease renewal**: when a lock you hold is about to expire (the server's `lock.expiring` event), a warning names the file
+  and when its lease ends, with Renew. Renew is also on each file in Locked by You, and Renew All My Locks is in the Locks
+  view title and the command palette. Backed by `pyn lock --renew [<path>]`. A lock already held as long as the policy's
+  lease cap allows cannot be renewed: the warning then says to commit or unlock it instead, and Renew is left out when the
+  event says the cap is reached.
 - **Explorer badges**: each state has its own shape and colour: a green merge icon on shared files, a yellow person on
   exclusive files nobody holds, a blue key on files you hold and a red lock on files someone else holds. Names of locked files
   are coloured too (a local change's colour wins).
@@ -56,8 +61,8 @@ from your existing `pyn login` and workspace. The server stays the only authorit
 ## Run it from source
 
 Needs Node.js 22 or later, VS Code 1.90 or later, and the `pyn` CLI (0.3.1 or later). The branch item, the Timeline and the
-History view need the next pyn release (or a CLI built from pyn's `main`), for `branch --json` and `log --json`; with an older
-CLI they stay hidden and the rest works as before. The Timeline also needs VS Code 1.145 or later.
+History view need the next pyn release (or a CLI built from pyn's `main`), for `branch --json` and `log --json`; so does
+lease renewal, for `lock --renew`. With an older CLI they stay hidden and the rest works as before. The Timeline also needs VS Code 1.145 or later.
 
 1. Install the CLI and sign in once: `pyn login <user> --server https://<your server>`.
 2. Clone a pyn repository somewhere: `pyn clone <owner>/<name> ~/work/<name>`.
