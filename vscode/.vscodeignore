@@ -1,6 +1,6 @@
-src/**
-tests/**
-out/tests/**
-**/*.map
-tsconfig.json
-.vscode/**
+**
+!dist/extension.js
+!README.md
+!CHANGELOG.md
+!LICENSE
+!images/icon.png

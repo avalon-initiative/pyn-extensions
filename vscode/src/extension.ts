@@ -12,6 +12,7 @@ import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeli
 import { BranchDoc, branchName, branchNameError, branchPicks, refLabel, shortId } from './history';
 import {
   amendArgs,
+  cliVersionProblem,
   hasConflictMarkers,
   lockHolderText,
   needsResolvePaths,
@@ -34,7 +35,8 @@ export interface PynApi {
 export async function activate(context: vscode.ExtensionContext): Promise<PynApi> {
   const output = vscode.window.createOutputChannel('pyn', { log: true });
   const cli = new Cli(() => vscode.workspace.getConfiguration('pyn').get<string>('path', 'pyn'), (l) => output.info(l));
-  const decorations = new Decorations(() => repos);
+  const proposals: string[] = context.extension.packageJSON.enabledApiProposals ?? [];
+  const decorations = new Decorations(() => repos, proposals.includes('codiconDecoration'));
   const locksView = new LocksView(() => repos);
   const activeFile = new ActiveFileStatus(() => repos);
   const historyView = new HistoryView(() => repos);
@@ -67,9 +69,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   const open = async () => {
     repos.forEach((r) => r.dispose());
     repos = [];
+    const roots = new Set<string>();
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
       const root = findRoot(folder.uri.fsPath);
-      if (!root || repos.some((r) => r.root === root)) continue;
+      if (root) roots.add(root);
+    }
+    const problem = roots.size ? await cliProblem([...roots][0]) : undefined;
+    if (problem) {
+      output.error(problem);
+      void vscode.window.showErrorMessage(problem);
+      roots.clear();
+    }
+    for (const root of roots) {
       const repo = new Repository(root, path.basename(root), cli);
       try {
         await repo.start();
@@ -97,6 +108,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     locksView.refresh();
     historyView.refresh();
     timeline.update();
+  };
+
+  const cliProblem = async (cwd: string): Promise<string | undefined> => {
+    try {
+      return cliVersionProblem((await cli.run(cwd, ['--version'])).stdout);
+    } catch (e) {
+      return message(e);
+    }
   };
 
   const repoFor = (arg?: unknown): Repository | undefined => {
@@ -667,6 +686,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.showOutput', () => output.show()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void open()),
     vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('pyn.path')) void open();
       if (e.affectsConfiguration('pyn.explorer')) decorations.refresh();
       if (e.affectsConfiguration('pyn.refreshInterval')) repos.forEach((r) => r.resetInterval());
     }),

@@ -8,5 +8,5 @@ help: ## List targets
 check: ## Repository-wide checks (manifests and versions)
 	python3 -I scripts/check-manifests.py
 
-check-vscode: ## VS Code extension: install, compile and unit tests
-	cd vscode && npm ci --no-audit --no-fund && npm test
+check-vscode: ## VS Code extension: install, compile, unit tests and bundle
+	cd vscode && npm ci --no-audit --no-fund && npm test && npm run bundle
