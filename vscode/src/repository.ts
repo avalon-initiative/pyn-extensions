@@ -6,11 +6,15 @@ import {
   Change,
   ChangeKind,
   Changes,
+  Expiring,
   FileEntry,
   LockDoc,
   PathState,
+  RenewDoc,
   StatusDoc,
   changesOf,
+  expiringOf,
+  expiringText,
   isRelease,
   parseLockEvent,
   pathStates,
@@ -91,6 +95,8 @@ export class Repository implements vscode.Disposable {
   history = false;
   // False when the CLI predates `lock --keep-mine` and `--take-theirs`.
   resolve = false;
+  // False when the CLI predates `lock --renew`: Renew stays hidden.
+  renew = false;
   branches?: BranchDoc;
   historyKey = '';
   readonly waiting = new Set<string>();
@@ -184,7 +190,11 @@ export class Repository implements vscode.Disposable {
     const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
     this.me = who.user;
     this.repoName = who.repo ?? '';
-    [this.history, this.resolve] = await Promise.all([this.supportsHistory(), this.supportsFlag('--keep-mine')]);
+    [this.history, this.renew, this.resolve] = await Promise.all([
+      this.supportsHistory(),
+      this.supportsFlag('--renew'),
+      this.supportsFlag('--keep-mine'),
+    ]);
     await this.refresh();
     this.watchLocks();
   }
@@ -214,6 +224,8 @@ export class Repository implements vscode.Disposable {
       const event = parseLockEvent(line);
       if (!event) return;
       if (isRelease(event) && this.waiting.has(event.path)) void this.offerFreed(event.path);
+      const expiring = expiringOf(event, this.me);
+      if (expiring) void this.offerRenew(expiring);
       this.scheduleRefresh(150);
     });
     this.watcher.on('exit', () => {
@@ -228,6 +240,14 @@ export class Repository implements vscode.Disposable {
     const pick = await vscode.window.showInformationMessage(`${rel} is free.`, 'Lock It', 'Open');
     if (pick === 'Lock It') await vscode.commands.executeCommand('pyn.lock', this.uriOf(rel));
     else if (pick === 'Open') await vscode.commands.executeCommand('vscode.open', this.uriOf(rel));
+  }
+
+  private async offerRenew(x: Expiring): Promise<void> {
+    const text = expiringText(x, (iso) => new Date(iso).toLocaleString());
+    const renew = this.renew && x.renewable;
+    const pick = await vscode.window.showWarningMessage(text, ...(renew ? ['Renew'] : []), 'Open');
+    if (pick === 'Renew') await vscode.commands.executeCommand('pyn.renew', this.uriOf(x.path));
+    else if (pick === 'Open') await vscode.commands.executeCommand('vscode.open', this.uriOf(x.path));
   }
 
   scheduleRefresh(delay: number): void {
@@ -338,6 +358,13 @@ export class Repository implements vscode.Disposable {
     const doc = await this.cli.json<LockDoc>(this.root, ['lock', side === 'mine' ? '--keep-mine' : '--take-theirs', rel]);
     await this.refresh();
     return doc;
+  }
+
+  // No paths renews every lock the user holds in the repository.
+  async renewLocks(paths: string[] = []): Promise<RenewDoc> {
+    const doc = await this.cli.json<RenewDoc>(this.root, ['lock', '--renew', ...paths]);
+    await this.refresh();
+    return { renewed: doc.renewed ?? [], at_limit: doc.at_limit ?? [] };
   }
 
   async log(rel?: string): Promise<LogEntry[]> {

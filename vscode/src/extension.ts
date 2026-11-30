@@ -10,7 +10,15 @@ import { Resource, Repository } from './repository';
 import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
 import { BranchDoc, branchName, branchNameError, branchPicks, shortId } from './history';
-import { hasConflictMarkers, lockHolderText, needsResolvePaths, needsResolveText, pushHistory, webUrl } from './model';
+import {
+  hasConflictMarkers,
+  lockHolderText,
+  needsResolvePaths,
+  needsResolveText,
+  pushHistory,
+  renewText,
+  webUrl,
+} from './model';
 
 let repos: Repository[] = [];
 
@@ -82,6 +90,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await vscode.commands.executeCommand('setContext', 'pyn.active', repos.length > 0);
     await vscode.commands.executeCommand('setContext', 'pyn.history', repos.some((r) => r.history));
     await vscode.commands.executeCommand('setContext', 'pyn.resolve', repos.some((r) => r.resolve));
+    await vscode.commands.executeCommand('setContext', 'pyn.renew', repos.some((r) => r.renew));
     decorations.refresh();
     locksView.refresh();
     historyView.refresh();
@@ -207,6 +216,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     }
   };
 
+  const localTime = (iso: string) => new Date(iso).toLocaleString();
+
+  const renew = async (arg?: unknown) => {
+    const t = target(arg);
+    if (!t?.repo.renew) return;
+    try {
+      const doc = await withProgress('Renewing Lock', () => t.repo.renewLocks([t.rel]));
+      vscode.window.setStatusBarMessage(`$(watch) ${renewText(doc, localTime)}`, 5000);
+    } catch (e) {
+      if (e instanceof PynError && e.code === 'lease_limit_reached') {
+        void vscode.window.showWarningMessage(
+          `${t.rel} is held as long as the policy allows: commit or unlock it before the lease ends.`,
+        );
+        return;
+      }
+      throw e;
+    }
+  };
+
   // The given or active file when it is marked, else every marked file.
   const resolve = async (arg?: unknown) => {
     const t = arg instanceof Repository ? undefined : target(arg);
@@ -235,6 +263,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await t.repo.refresh();
       if (t.repo.stateOf(t.rel)?.needsResolve) await keep(t.repo, t.rel, side);
       else void vscode.window.showInformationMessage(`${t.rel} has no changes on an older revision to resolve.`);
+    }
+  };
+
+  const renewAll = async (arg?: unknown) => {
+    const list = arg instanceof Repository ? [arg] : repos.filter((r) => r.renew);
+    for (const repo of list) {
+      const doc = await withProgress('Renewing Locks', () => repo.renewLocks());
+      const text = (list.length > 1 ? `${repo.name}: ` : '') + renewText(doc, localTime);
+      if (doc.at_limit.length) void vscode.window.showWarningMessage(text);
+      else void vscode.window.showInformationMessage(text);
     }
   };
 
@@ -576,6 +614,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.keepMine', guard(keepSide('mine'))),
     vscode.commands.registerCommand('pyn.takeTheirs', guard(keepSide('theirs'))),
     vscode.commands.registerCommand('pyn.resolve', guard(resolve)),
+    vscode.commands.registerCommand('pyn.renew', guard(renew)),
+    vscode.commands.registerCommand('pyn.renewAll', guard(renewAll)),
     vscode.commands.registerCommand('pyn.queue', guard(async (arg?: unknown) => {
       const t = target(arg);
       if (!t) return;

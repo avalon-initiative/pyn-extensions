@@ -174,13 +174,23 @@ export interface LockEvent {
   path: string;
   holder: string | null;
   actor: string | null;
+  expires_at?: string | null;
+  // When the policy's lease cap ends the lock; null or absent when there is no cap.
+  renewable_until?: string | null;
 }
 
 export function parseLockEvent(line: string): LockEvent | undefined {
   try {
     const e = JSON.parse(line) as Partial<LockEvent> & { version?: number };
     if (typeof e.type !== 'string' || typeof e.path !== 'string') return undefined;
-    return { type: e.type, path: e.path, holder: e.holder ?? null, actor: e.actor ?? null };
+    return {
+      type: e.type,
+      path: e.path,
+      holder: e.holder ?? null,
+      actor: e.actor ?? null,
+      expires_at: e.expires_at ?? null,
+      renewable_until: e.renewable_until ?? null,
+    };
   } catch {
     return undefined;
   }
@@ -213,6 +223,50 @@ export function needsResolveText(path: string, p?: Pending): string {
 
 export function needsResolvePaths(status: StatusDoc): string[] {
   return status.files.filter((f) => f.states.includes('needs_resolve')).map((f) => f.path);
+}
+
+// A renewal helps only while the lease ends before the policy's cap.
+export function canRenew(expiresAt: string | null | undefined, renewableUntil: string | null | undefined): boolean {
+  if (!renewableUntil || !expiresAt) return true;
+  const cap = Date.parse(renewableUntil);
+  const end = Date.parse(expiresAt);
+  return Number.isNaN(cap) || Number.isNaN(end) || end < cap;
+}
+
+export interface Expiring {
+  path: string;
+  expiresAt: string | null;
+  renewable: boolean;
+}
+
+// A `lock.expiring` event for a lock the signed-in user holds.
+export function expiringOf(e: LockEvent, me: string): Expiring | undefined {
+  if (e.type !== 'lock.expiring' || !me || e.holder !== me) return undefined;
+  const expiresAt = e.expires_at ?? null;
+  return { path: e.path, expiresAt, renewable: canRenew(expiresAt, e.renewable_until) };
+}
+
+export function expiringText(x: Expiring, when: (iso: string) => string): string {
+  const end = x.expiresAt ? `ends ${when(x.expiresAt)}` : 'ends soon';
+  const tail = x.renewable ? '' : ' It is held as long as the policy allows: commit or unlock it before then.';
+  return `Your lock on ${x.path} ${end}.${tail}`;
+}
+
+export interface RenewDoc {
+  renewed: (LockInfo & { path: string })[];
+  at_limit: (LockInfo & { path: string })[];
+}
+
+export function renewText(doc: RenewDoc, when: (iso: string) => string): string {
+  const until = (l: LockInfo & { path: string }) => (l.expires_at ? ` until ${when(l.expires_at)}` : '');
+  const parts: string[] = [];
+  if (doc.renewed.length === 1) parts.push(`Renewed ${doc.renewed[0].path}${until(doc.renewed[0])}.`);
+  else if (doc.renewed.length) parts.push(`Renewed ${doc.renewed.length} locks.`);
+  if (doc.at_limit.length) {
+    const names = doc.at_limit.map((l) => l.path).join(', ');
+    parts.push(`Held as long as the policy allows, commit or unlock: ${names}.`);
+  }
+  return parts.join(' ') || 'You hold no locks to renew.';
 }
 
 // Newest first, without duplicates.
