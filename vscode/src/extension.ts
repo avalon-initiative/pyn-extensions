@@ -10,7 +10,15 @@ import { Resource, Repository } from './repository';
 import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
 import { BranchDoc, branchName, branchNameError, branchPicks, shortId } from './history';
-import { hasConflictMarkers, lockHolderText, pushHistory, renewText, webUrl } from './model';
+import {
+  hasConflictMarkers,
+  lockHolderText,
+  needsResolvePaths,
+  needsResolveText,
+  pushHistory,
+  renewText,
+  webUrl,
+} from './model';
 
 let repos: Repository[] = [];
 
@@ -81,6 +89,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     }
     await vscode.commands.executeCommand('setContext', 'pyn.active', repos.length > 0);
     await vscode.commands.executeCommand('setContext', 'pyn.history', repos.some((r) => r.history));
+    await vscode.commands.executeCommand('setContext', 'pyn.resolve', repos.some((r) => r.resolve));
     await vscode.commands.executeCommand('setContext', 'pyn.renew', repos.some((r) => r.renew));
     decorations.refresh();
     locksView.refresh();
@@ -140,10 +149,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       return;
     }
     try {
-      const l = await t.repo.lock(t.rel);
+      const doc = await t.repo.lock(t.rel);
       makeWritable(t.repo.uriOf(t.rel));
-      const until = l.expires_at ? ` until ${new Date(l.expires_at).toLocaleString()}` : '';
+      const until = doc.lock.expires_at ? ` until ${new Date(doc.lock.expires_at).toLocaleString()}` : '';
       vscode.window.setStatusBarMessage(`$(lock) Locked ${t.rel}${until}`, 5000);
+      if (doc.needs_resolve) await offerResolve(t.repo, [t.rel], needsResolveText(t.rel, doc.needs_resolve));
     } catch (e) {
       if (e instanceof PynError && e.code === 'lock_held') {
         const owner = e.detail?.lock?.owner ?? 'someone else';
@@ -151,6 +161,57 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         if (pick) await vscode.commands.executeCommand('pyn.queue', t.repo.uriOf(t.rel));
         return;
       }
+      throw e;
+    }
+  };
+
+  const keep = async (repo: Repository, rel: string, side: 'mine' | 'theirs') => {
+    const doc = await withProgress(side === 'mine' ? 'Keeping Mine' : 'Taking Theirs', () => repo.keep(rel, side));
+    makeWritable(repo.uriOf(rel));
+    if (doc.kept === 'theirs' && doc.set_aside) {
+      const aside = repo.uriOf(doc.set_aside);
+      await vscode.commands.executeCommand('revealInExplorer', aside);
+      const pick = await vscode.window.showInformationMessage(`Your changes to ${rel} are in ${doc.set_aside}.`, 'Open');
+      if (pick) await vscode.commands.executeCommand('vscode.open', aside);
+    } else if (doc.kept === 'mine') {
+      vscode.window.setStatusBarMessage(`$(check) Kept your changes to ${rel}`, 5000);
+    }
+  };
+
+  // Several marked files ask which ones the chosen side applies to.
+  const offerResolve = async (repo: Repository, paths: string[], text: string) => {
+    if (!paths.length) return;
+    const pick = await vscode.window.showWarningMessage(text, 'Keep Mine', 'Take Theirs', 'Later');
+    if (pick !== 'Keep Mine' && pick !== 'Take Theirs') return;
+    const side = pick === 'Keep Mine' ? 'mine' : 'theirs';
+    const chosen =
+      paths.length === 1
+        ? paths
+        : await vscode.window
+            .showQuickPick(
+              paths.map((label) => ({ label, picked: true })),
+              { canPickMany: true, placeHolder: `${pick}: select the files` },
+            )
+            .then((items) => items?.map((i) => i.label) ?? []);
+    for (const rel of chosen) await keep(repo, rel, side);
+  };
+
+  // Commit and push refuse files edited on an older revision (exit 128); the refusal gets the same two actions.
+  const refusedForResolve = async (repo: Repository, e: unknown): Promise<boolean> => {
+    if (!(e instanceof PynError) || e.exit !== 128 || !repo.resolve) return false;
+    await repo.refresh();
+    const marked = needsResolvePaths(repo.status);
+    if (!marked.length) return false;
+    await offerResolve(repo, marked, e.message);
+    return true;
+  };
+
+  const runRefusable = async (repo: Repository, title: string, args: string[]): Promise<boolean> => {
+    try {
+      await withProgress(title, () => repo.cli.exec(repo.root, args));
+      return true;
+    } catch (e) {
+      if (await refusedForResolve(repo, e)) return false;
       throw e;
     }
   };
@@ -171,6 +232,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         return;
       }
       throw e;
+    }
+  };
+
+  // The given or active file when it is marked, else every marked file.
+  const resolve = async (arg?: unknown) => {
+    const t = arg instanceof Repository ? undefined : target(arg);
+    const repo = t?.repo ?? repoFor(arg);
+    if (!repo?.resolve) return;
+    await repo.refresh();
+    const marked = needsResolvePaths(repo.status);
+    const paths = t && marked.includes(t.rel) ? [t.rel] : marked;
+    if (!paths.length) {
+      void vscode.window.showInformationMessage('No file needs keeping mine or taking theirs.');
+      return;
+    }
+    const text =
+      paths.length === 1
+        ? needsResolveText(paths[0])
+        : `${paths.length} files have your changes on an older revision than the one their lock was taken at. Keep mine or take theirs?`;
+    await offerResolve(repo, paths, text);
+  };
+
+  // Marked files only: on any other file `lock --keep-mine` would just take the lock.
+  const keepSide = (side: 'mine' | 'theirs') => async (arg: unknown, more: unknown) => {
+    const list = Array.isArray(more) && more.length ? more : [arg];
+    for (const item of list) {
+      const t = target(item);
+      if (!t?.repo.resolve) continue;
+      await t.repo.refresh();
+      if (t.repo.stateOf(t.rel)?.needsResolve) await keep(t.repo, t.rel, side);
+      else void vscode.window.showInformationMessage(`${t.rel} has no changes on an older revision to resolve.`);
     }
   };
 
@@ -230,7 +322,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       }
       args.push('-a', '-u');
     }
-    await withProgress('Committing', () => repo.cli.exec(repo.root, args));
+    if (!(await runRefusable(repo, 'Committing', args))) return;
     await committed(repo, msg);
     if (vscode.workspace.getConfiguration('pyn').get<boolean>('pushAfterCommit', false)) await push(repo);
   };
@@ -257,8 +349,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (!pick) return;
       for (const s of free) await repo.lock(s.path);
     }
-    await withProgress('Pushing', () => repo.cli.exec(repo.root, ['push']));
-    await repo.refresh();
+    if (await runRefusable(repo, 'Pushing', ['push'])) await repo.refresh();
   };
 
   // Unpublished commits only: published history is immutable.
@@ -520,6 +611,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await t.repo.unlock(t.rel);
       vscode.window.setStatusBarMessage(`$(unlock) Unlocked ${t.rel}`, 5000);
     })),
+    vscode.commands.registerCommand('pyn.keepMine', guard(keepSide('mine'))),
+    vscode.commands.registerCommand('pyn.takeTheirs', guard(keepSide('theirs'))),
+    vscode.commands.registerCommand('pyn.resolve', guard(resolve)),
     vscode.commands.registerCommand('pyn.renew', guard(renew)),
     vscode.commands.registerCommand('pyn.renewAll', guard(renewAll)),
     vscode.commands.registerCommand('pyn.queue', guard(async (arg?: unknown) => {

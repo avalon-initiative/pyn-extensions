@@ -19,3 +19,6 @@
 - Branches, Timeline and History stay hidden with a CLI older than the next pyn release (no `branch --json` or `log --json`).
 - Lease renewal: a warning with Renew when a lock you hold is about to expire, Renew on files in Locked by You, and Renew All
   My Locks in the Locks view and the command palette; hidden with a CLI without `lock --renew`.
+- Files edited on an older revision: locking one offers Keep Mine, Take Theirs (revealing the set-aside copy) or Later; such
+  files show "needs resolve" in Source Control, the explorer, the Locks view and the status bar, and a commit or push refused
+  for them offers the same actions. Hidden with a CLI without `lock --keep-mine`.

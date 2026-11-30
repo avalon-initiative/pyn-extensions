@@ -8,7 +8,7 @@ import {
   Changes,
   Expiring,
   FileEntry,
-  LockInfo,
+  LockDoc,
   PathState,
   RenewDoc,
   StatusDoc,
@@ -57,15 +57,20 @@ export class Resource implements vscode.SourceControlResourceState {
   get decorations(): vscode.SourceControlResourceDecorations {
     const state = this.repo.stateOf(this.change.path);
     const lock = state?.lock === 'mine' ? ', locked by you' : state?.lock === 'other' ? `, locked by ${state.owner}` : '';
+    const resolve = this.needsResolve ? ', needs resolve: keep mine or take theirs' : '';
     return {
       strikeThrough: this.change.kind === 'deleted',
       faded: false,
-      tooltip: `${TITLES[this.change.kind]}${this.staged ? ' (staged)' : this.incoming ? ' on the server' : ''}, ${this.change.mode}${lock}`,
+      tooltip: `${TITLES[this.change.kind]}${this.staged ? ' (staged)' : this.incoming ? ' on the server' : ''}, ${this.change.mode}${lock}${resolve}`,
     };
   }
 
+  private get needsResolve(): boolean {
+    return !this.incoming && this.repo.stateOf(this.change.path)?.needsResolve === true;
+  }
+
   get contextValue(): string {
-    return this.change.kind;
+    return this.needsResolve ? `${this.change.kind}:needs_resolve` : this.change.kind;
   }
 }
 
@@ -88,6 +93,8 @@ export class Repository implements vscode.Disposable {
   states = new Map<string, PathState>();
   // False when the CLI predates `branch --json` and `log --json`: branches, Timeline and history stay hidden.
   history = false;
+  // False when the CLI predates `lock --keep-mine` and `--take-theirs`.
+  resolve = false;
   // False when the CLI predates `lock --renew`: Renew stays hidden.
   renew = false;
   branches?: BranchDoc;
@@ -183,7 +190,11 @@ export class Repository implements vscode.Disposable {
     const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
     this.me = who.user;
     this.repoName = who.repo ?? '';
-    [this.history, this.renew] = await Promise.all([this.supportsHistory(), this.supportsFlag('--renew')]);
+    [this.history, this.renew, this.resolve] = await Promise.all([
+      this.supportsHistory(),
+      this.supportsFlag('--renew'),
+      this.supportsFlag('--keep-mine'),
+    ]);
     await this.refresh();
     this.watchLocks();
   }
@@ -292,6 +303,7 @@ export class Repository implements vscode.Disposable {
     const ahead = this.status.unpublished_commits ?? 0;
     const held = [...this.states.values()].filter((s) => s.lock === 'mine').length;
     const branch = this.history ? this.status.branch : undefined;
+    const resolve = this.status.counts.needs_resolve ?? 0;
     this.scm.statusBarCommands = [
       ...(branch === undefined
         ? []
@@ -314,6 +326,16 @@ export class Repository implements vscode.Disposable {
         title: `$(lock) ${held}`,
         tooltip: `pyn: you hold ${held} lock(s) in ${this.name}`,
       },
+      ...(resolve > 0
+        ? [
+            {
+              command: 'pyn.resolve',
+              title: `$(warning) ${resolve}`,
+              tooltip: `pyn: ${resolve} file(s) edited on an older revision. Click to keep mine or take theirs.`,
+              arguments: [this],
+            },
+          ]
+        : []),
     ];
   }
 
@@ -325,11 +347,17 @@ export class Repository implements vscode.Disposable {
     return c ? { letter: LETTERS[c.kind], kind: c.kind } : undefined;
   }
 
-  async lock(rel: string): Promise<LockInfo & { path: string }> {
-    const doc = await this.cli.json<{ lock: LockInfo & { path: string } }>(this.root, ['lock', rel]);
+  async lock(rel: string): Promise<LockDoc> {
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', rel]);
     this.waiting.delete(rel);
     await this.refresh();
-    return doc.lock;
+    return doc;
+  }
+
+  async keep(rel: string, side: 'mine' | 'theirs'): Promise<LockDoc> {
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', side === 'mine' ? '--keep-mine' : '--take-theirs', rel]);
+    await this.refresh();
+    return doc;
   }
 
   // No paths renews every lock the user holds in the repository.

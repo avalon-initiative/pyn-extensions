@@ -66,7 +66,9 @@ export class Cli {
 
   async exec(cwd: string, args: string[], input?: string): Promise<string> {
     const r = await this.run(cwd, args, input);
-    if (r.code !== 0) throw new PynError(lastLines(r.stderr) || lastLines(r.stdout) || `pyn ${args[0]} failed`, 'error');
+    if (r.code !== 0) {
+      throw new PynError(lastLines(r.stderr) || lastLines(r.stdout) || `pyn ${args[0]} failed`, 'error', undefined, r.code);
+    }
     return r.stdout;
   }
 
