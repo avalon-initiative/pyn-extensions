@@ -1,10 +1,75 @@
 # pyn for VS Code
 
-Lock, unlock and status for exclusive paths from the explorer context menu and the source control view.
+Source control for pyn workspaces in VS Code's own Source Control view, plus a Locks view for exclusive files.
 
-Status: not started. Tracked in #3.
+Status: development builds only (run from source). Tracked in #3.
 
-- Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
+- Version and changelog: this directory only ([CHANGELOG.md](CHANGELOG.md)).
 - Release tag: `vscode-v<version>`.
 - Published to: the VS Code Marketplace and Open VSX (first publish is a separate go).
 - Supported pyn versions: see [compatibility](../docs/compatibility.md).
+
+## What it does
+
+- **Source Control view**: a `pyn` provider with Merge Changes, Staged Changes and Changes groups, stage, unstage and discard,
+  commit from the message box (Ctrl+Enter), push, update and sync, and quick diff in the editor gutter against the revision
+  the workspace has. The status bar shows files behind and commits to publish, and how many locks you hold.
+- **Locks view** (in the Source Control side bar): every exclusive file, grouped as Locked by You, Locked by Others and Up for
+  Grabs, with inline Lock, Unlock and Notify Me When Free. Lock changes arrive live from the server.
+- **Explorer badges**: a green merge icon on shared files, a yellow person on exclusive files nobody holds, and a lock (blue
+  for you, red for someone else) on locked files.
+- **Lock prompts**: opening an exclusive file nobody holds offers to lock it; pushing a change to an exclusive file you have
+  not locked offers to lock it first; Lock and Unlock are on the explorer and editor tab context menus.
+
+"Notify Me When Free" watches the lock stream and tells you when the file is released. A server-side lock queue that hands
+the lock over directly will replace it.
+
+Every action runs the `pyn` CLI in the workspace (`--json` where the CLI offers it), so sign-in, server and repository come
+from your existing `pyn login` and workspace. The server stays the only authority for locks and policy.
+
+## Run it from source
+
+Needs Node.js 22 or later, VS Code 1.90 or later, and the `pyn` CLI (0.3.1 or later).
+
+1. Install the CLI and sign in once: `pyn login <user> --server https://<your server>`.
+2. Clone a pyn repository somewhere: `pyn clone <owner>/<name> ~/work/<name>`.
+3. Build the extension:
+
+   ```bash
+   cd vscode
+   npm ci
+   npm run compile
+   ```
+
+4. Open the `vscode/` folder in VS Code and press F5 (Run pyn extension). A second window, the Extension Development Host,
+   opens.
+5. In that window, open the folder you cloned in step 2. The pyn provider appears in Source Control, with the Locks view below
+   it.
+
+If `pyn` is not on your `PATH`, set `pyn.path` to the CLI's full path in the development window's settings.
+
+The launch configuration starts VS Code with `--enable-proposed-api=avalon-initiative.pyn`, which the explorer's icon badges
+need (the `codiconDecoration` proposed API). Without it, set `pyn.explorer.badges` to `letters` to get text symbols instead.
+
+## Settings
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `pyn.path` | `pyn` | Path to the pyn CLI. |
+| `pyn.explorer.badges` | `icons` | `icons`, `letters` (no proposed API needed) or `off`. |
+| `pyn.refreshInterval` | `60` | Seconds between background refreshes; 0 turns them off. Lock changes arrive live either way. |
+| `pyn.promptToLock` | `true` | Offer to lock an exclusive file nobody holds when you open it. |
+| `pyn.smartCommit` | `false` | Commit all changes when nothing is staged, without asking. |
+| `pyn.pushAfterCommit` | `false` | Publish to the server right after each commit. |
+
+Colours for the badges and the Locks view are theme colours (`pyn.sharedForeground`, `pyn.exclusiveForeground`,
+`pyn.lockedByYouForeground`, `pyn.lockedByOthersForeground`) that a theme or `workbench.colorCustomizations` can change.
+
+## Develop
+
+```bash
+npm test         # compile and run the unit tests (node:test)
+npm run watch    # recompile on change while the development host runs (reload it with Ctrl+R)
+```
+
+`pyn: Show Output` shows every CLI call the extension made.

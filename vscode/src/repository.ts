@@ -1,0 +1,267 @@
+import * as path from 'node:path';
+import { ChildProcess } from 'node:child_process';
+import * as vscode from 'vscode';
+import { Cli } from './cli';
+import {
+  Change,
+  ChangeKind,
+  Changes,
+  FileEntry,
+  LockInfo,
+  PathState,
+  StatusDoc,
+  changesOf,
+  isRelease,
+  parseLockEvent,
+  pathStates,
+} from './model';
+import { baseUri } from './base';
+
+const LETTERS: Record<ChangeKind, string> = {
+  modified: 'M',
+  added: 'A',
+  deleted: 'D',
+  untracked: 'U',
+  conflict: 'C',
+};
+
+const TITLES: Record<ChangeKind, string> = {
+  modified: 'Modified',
+  added: 'Added',
+  deleted: 'Deleted',
+  untracked: 'Untracked',
+  conflict: 'Conflict',
+};
+
+export class Resource implements vscode.SourceControlResourceState {
+  constructor(
+    readonly repo: Repository,
+    readonly change: Change,
+    readonly staged: boolean,
+  ) {}
+
+  get resourceUri(): vscode.Uri {
+    return this.repo.uriOf(this.change.path);
+  }
+
+  get command(): vscode.Command {
+    return { command: 'pyn.openChange', title: 'Open Changes', arguments: [this] };
+  }
+
+  get decorations(): vscode.SourceControlResourceDecorations {
+    const state = this.repo.stateOf(this.change.path);
+    const lock = state?.lock === 'mine' ? ', locked by you' : state?.lock === 'other' ? `, locked by ${state.owner}` : '';
+    return {
+      strikeThrough: this.change.kind === 'deleted',
+      faded: false,
+      tooltip: `${TITLES[this.change.kind]}${this.staged ? ' (staged)' : ''}, ${this.change.mode}${lock}`,
+    };
+  }
+
+  get contextValue(): string {
+    return this.change.kind;
+  }
+}
+
+export class Repository implements vscode.Disposable {
+  readonly scm: vscode.SourceControl;
+  private readonly stagedGroup: vscode.SourceControlResourceGroup;
+  private readonly workingGroup: vscode.SourceControlResourceGroup;
+  private readonly mergeGroup: vscode.SourceControlResourceGroup;
+  private readonly disposables: vscode.Disposable[] = [];
+  private readonly changed = new vscode.EventEmitter<void>();
+  readonly onDidChange = this.changed.event;
+
+  me = '';
+  status: StatusDoc = { files: [], counts: {}, unpublished_commits: 0 };
+  changes: Changes = { staged: [], working: [], merge: [] };
+  states = new Map<string, PathState>();
+  readonly waiting = new Set<string>();
+  private watcher?: ChildProcess;
+  private refreshing?: Promise<void>;
+  private again = false;
+  private timer?: NodeJS.Timeout;
+  private pending?: NodeJS.Timeout;
+  private disposed = false;
+
+  constructor(
+    readonly root: string,
+    readonly name: string,
+    readonly cli: Cli,
+  ) {
+    this.scm = vscode.scm.createSourceControl('pyn', `pyn: ${name}`, vscode.Uri.file(root));
+    this.scm.acceptInputCommand = { command: 'pyn.commit', title: 'Commit', arguments: [this] };
+    this.scm.inputBox.placeholder = 'Message (Ctrl+Enter to commit)';
+    this.scm.quickDiffProvider = {
+      provideOriginalResource: (uri) => this.originalOf(uri),
+    };
+    this.mergeGroup = this.scm.createResourceGroup('merge', 'Merge Changes');
+    this.stagedGroup = this.scm.createResourceGroup('staged', 'Staged Changes');
+    this.workingGroup = this.scm.createResourceGroup('changes', 'Changes');
+    this.mergeGroup.hideWhenEmpty = true;
+    this.stagedGroup.hideWhenEmpty = true;
+    this.disposables.push(this.scm, this.mergeGroup, this.stagedGroup, this.workingGroup, this.changed);
+
+    const fsWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**'));
+    const onFs = (uri: vscode.Uri) => {
+      const rel = this.relative(uri);
+      if (rel !== undefined && !rel.startsWith('.pyn/local_only')) this.scheduleRefresh(500);
+    };
+    fsWatcher.onDidChange(onFs, null, this.disposables);
+    fsWatcher.onDidCreate(onFs, null, this.disposables);
+    fsWatcher.onDidDelete(onFs, null, this.disposables);
+    this.disposables.push(fsWatcher);
+    this.resetInterval();
+  }
+
+  resetInterval(): void {
+    if (this.timer) clearInterval(this.timer);
+    const seconds = vscode.workspace.getConfiguration('pyn').get<number>('refreshInterval', 60);
+    this.timer = seconds > 0 ? setInterval(() => this.scheduleRefresh(0), seconds * 1000) : undefined;
+  }
+
+  uriOf(rel: string): vscode.Uri {
+    return vscode.Uri.file(path.join(this.root, rel));
+  }
+
+  relative(uri: vscode.Uri): string | undefined {
+    if (uri.scheme !== 'file') return undefined;
+    const rel = path.relative(this.root, uri.fsPath);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return undefined;
+    return rel.split(path.sep).join('/');
+  }
+
+  stateOf(rel: string): PathState | undefined {
+    return this.states.get(rel);
+  }
+
+  private originalOf(uri: vscode.Uri): vscode.Uri | undefined {
+    const rel = this.relative(uri);
+    if (rel === undefined) return undefined;
+    const rev = this.states.get(rel)?.revision;
+    if (rev === null || rev === undefined) return undefined;
+    return baseUri(this.root, rel, rev);
+  }
+
+  baseOf(change: Change): vscode.Uri | undefined {
+    if (change.revision === null || change.kind === 'untracked' || change.kind === 'added') return undefined;
+    return baseUri(this.root, change.path, change.revision);
+  }
+
+  async start(): Promise<void> {
+    const who = await this.cli.json<{ user: string }>(this.root, ['whoami']);
+    this.me = who.user;
+    await this.refresh();
+    this.watchLocks();
+  }
+
+  private watchLocks(): void {
+    if (this.disposed) return;
+    this.watcher = this.cli.spawnLines(this.root, ['locks', '--watch', '--json'], (line) => {
+      const event = parseLockEvent(line);
+      if (!event) return;
+      if (isRelease(event) && this.waiting.has(event.path)) void this.offerFreed(event.path);
+      this.scheduleRefresh(150);
+    });
+    this.watcher.on('exit', () => {
+      this.watcher = undefined;
+      if (!this.disposed) setTimeout(() => this.watchLocks(), 5000);
+    });
+  }
+
+  private async offerFreed(rel: string): Promise<void> {
+    this.waiting.delete(rel);
+    this.changed.fire();
+    const pick = await vscode.window.showInformationMessage(`${rel} is free.`, 'Lock It', 'Open');
+    if (pick === 'Lock It') await vscode.commands.executeCommand('pyn.lock', this.uriOf(rel));
+    else if (pick === 'Open') await vscode.commands.executeCommand('vscode.open', this.uriOf(rel));
+  }
+
+  scheduleRefresh(delay: number): void {
+    if (this.pending) clearTimeout(this.pending);
+    this.pending = setTimeout(() => {
+      this.pending = undefined;
+      void this.refresh();
+    }, delay);
+  }
+
+  refresh(): Promise<void> {
+    if (this.refreshing) {
+      this.again = true;
+      return this.refreshing;
+    }
+    this.refreshing = this.doRefresh().finally(() => {
+      this.refreshing = undefined;
+      if (this.again) {
+        this.again = false;
+        void this.refresh();
+      }
+    });
+    return this.refreshing;
+  }
+
+  private async doRefresh(): Promise<void> {
+    const [status, files] = await Promise.all([
+      this.cli.json<StatusDoc>(this.root, ['status']),
+      this.cli.json<{ files: FileEntry[] }>(this.root, ['files']),
+    ]);
+    this.status = status;
+    this.changes = changesOf(status);
+    this.states = pathStates(files.files, status, this.me);
+    const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
+    this.mergeGroup.resourceStates = toRes(this.changes.merge, false);
+    this.stagedGroup.resourceStates = toRes(this.changes.staged, true);
+    this.workingGroup.resourceStates = toRes(this.changes.working, false);
+    this.scm.count = this.changes.merge.length + this.changes.staged.length + this.changes.working.length;
+    this.updateStatusBar();
+    this.changed.fire();
+  }
+
+  private updateStatusBar(): void {
+    const behind = this.status.counts.behind ?? 0;
+    const ahead = this.status.unpublished_commits ?? 0;
+    const held = [...this.states.values()].filter((s) => s.lock === 'mine').length;
+    this.scm.statusBarCommands = [
+      {
+        command: 'pyn.sync',
+        title: `$(sync) ${behind}↓ ${ahead}↑`,
+        tooltip: `pyn: ${behind} file(s) behind the server, ${ahead} commit(s) to publish. Click to sync.`,
+        arguments: [this],
+      },
+      {
+        command: 'workbench.view.scm',
+        title: `$(lock) ${held}`,
+        tooltip: `pyn: you hold ${held} lock(s) in ${this.name}`,
+      },
+    ];
+  }
+
+  letterOf(rel: string): { letter: string; kind: ChangeKind } | undefined {
+    const c =
+      this.changes.merge.find((x) => x.path === rel) ??
+      this.changes.working.find((x) => x.path === rel) ??
+      this.changes.staged.find((x) => x.path === rel);
+    return c ? { letter: LETTERS[c.kind], kind: c.kind } : undefined;
+  }
+
+  async lock(rel: string): Promise<LockInfo & { path: string }> {
+    const doc = await this.cli.json<{ lock: LockInfo & { path: string } }>(this.root, ['lock', rel]);
+    this.waiting.delete(rel);
+    await this.refresh();
+    return doc.lock;
+  }
+
+  async unlock(rel: string): Promise<void> {
+    await this.cli.json(this.root, ['unlock', rel]);
+    await this.refresh();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.timer) clearInterval(this.timer);
+    if (this.pending) clearTimeout(this.pending);
+    this.watcher?.kill();
+    this.disposables.forEach((d) => d.dispose());
+  }
+}
+

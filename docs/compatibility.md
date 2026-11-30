@@ -5,7 +5,7 @@ and CLI release on their own cycle; an extension never requires a matching versi
 
 | Extension | Editor or engine | Oldest pyn CLI | Oldest pyn server |
 | --- | --- | --- | --- |
-| VS Code | 1.90 and later | to be set at first release | to be set at first release |
+| VS Code | 1.90 and later | 0.3.1 | 0.3.1 |
 | Godot | 4.x | to be set at first release | to be set at first release |
 | Unreal Engine | 5.x | to be set at first release | to be set at first release |
 | Unity | 2022.3 and later | to be set at first release | to be set at first release |
