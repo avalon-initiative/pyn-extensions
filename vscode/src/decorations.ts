@@ -60,12 +60,15 @@ export class Decorations implements vscode.FileDecorationProvider, vscode.Dispos
     const labels = config.get<LabelColors>('explorer.labelColors', 'locked');
     const state = repo.stateOf(rel);
     const change = repo.letterOf(rel);
-    const color = change
-      ? new vscode.ThemeColor(CHANGE_COLOR[change.kind])
-      : state && colorsLabel(state.lock, labels)
-        ? new vscode.ThemeColor(ICON[state.lock][1])
-        : undefined;
-    const tips = [change ? `${change.letter}` : '', state ? describe(state) : ''].filter(Boolean).join(' · ');
+    const color = state?.needsResolve
+      ? new vscode.ThemeColor(CHANGE_COLOR.conflict)
+      : change
+        ? new vscode.ThemeColor(CHANGE_COLOR[change.kind])
+        : state && colorsLabel(state.lock, labels)
+          ? new vscode.ThemeColor(ICON[state.lock][1])
+          : undefined;
+    const resolve = state?.needsResolve ? 'Needs resolve: keep mine or take theirs' : '';
+    const tips = [change ? `${change.letter}` : '', state ? describe(state) : '', resolve].filter(Boolean).join(' · ');
     if (!state || style === 'off') {
       return change ? new vscode.FileDecoration(change.letter, tips, color) : undefined;
     }

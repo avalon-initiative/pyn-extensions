@@ -46,6 +46,13 @@ Status: development builds only (run from source). Tracked in #3.
   to lock, unlock or be told when it is free.
 - **Lock prompts**: opening an exclusive file nobody holds offers to lock it; pushing a change to an exclusive file you have
   not locked offers to lock it first; Lock and Unlock are on the explorer and editor tab context menus.
+- **Files edited on an older revision**: locking an exclusive file you changed while the server moved on takes the lock at
+  the server's revision and offers Keep Mine (your changes become an edit of that revision, `pyn lock --keep-mine <path>`),
+  Take Theirs (the server's revision comes in and your copy is set aside as `<path>.mine`, revealed in the explorer,
+  `pyn lock --take-theirs <path>`) or Later. Until one side is kept the file shows "needs resolve" in Source Control, the
+  explorer (conflict colour) and the Locks view, the status bar counts such files (click to resolve), and Keep Mine and Take
+  Theirs are on the file's Source Control context menu and in the command palette. A commit or push the CLI refuses for such
+  a file shows its message with the same two actions.
 
 "Notify Me When Free" watches the lock stream and tells you when the file is released. A server-side lock queue that hands
 the lock over directly will replace it.
@@ -56,8 +63,9 @@ from your existing `pyn login` and workspace. The server stays the only authorit
 ## Run it from source
 
 Needs Node.js 22 or later, VS Code 1.90 or later, and the `pyn` CLI (0.3.1 or later). The branch item, the Timeline and the
-History view need the next pyn release (or a CLI built from pyn's `main`), for `branch --json` and `log --json`; with an older
-CLI they stay hidden and the rest works as before. The Timeline also needs VS Code 1.145 or later.
+History view need the next pyn release (or a CLI built from pyn's `main`), for `branch --json` and `log --json`; so do Keep
+Mine and Take Theirs, for `lock --keep-mine` and `--take-theirs`. With an older CLI they stay hidden and the rest works as
+before. The Timeline also needs VS Code 1.145 or later.
 
 1. Install the CLI and sign in once: `pyn login <user> --server https://<your server>`.
 2. Clone a pyn repository somewhere: `pyn clone <owner>/<name> ~/work/<name>`.

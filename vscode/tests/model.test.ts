@@ -5,6 +5,8 @@ import {
   hasConflictMarkers,
   lockGroups,
   lockHolderText,
+  needsResolvePaths,
+  needsResolveText,
   parseDoc,
   parseLockEvent,
   pathStates,
@@ -12,6 +14,7 @@ import {
   webUrl,
   StatusDoc,
   FileEntry,
+  LockDoc,
 } from '../src/model';
 
 const status = (files: Partial<StatusDoc['files'][number]>[]): StatusDoc => ({
@@ -92,7 +95,7 @@ test('web urls follow the web app routes', () => {
 
 test('lock holder text names the holder and the lease', () => {
   const when = (iso: string) => iso.slice(0, 10);
-  const base = { path: 'm.umap', mode: 'exclusive' as const, revision: 1, needsLock: false };
+  const base = { path: 'm.umap', mode: 'exclusive' as const, revision: 1, needsLock: false, needsResolve: false };
   assert.equal(
     lockHolderText({ ...base, lock: 'other', owner: 'bob', acquiredAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z' }, when),
     'm.umap is locked by bob since 2026-11-01. The lease ends 2026-11-02.',
@@ -147,4 +150,34 @@ test('lock events parse and ignore noise', () => {
   assert.equal(ev?.type, 'lock.released');
   assert.equal(parseLockEvent('not json'), undefined);
   assert.equal(parseLockEvent('{"version":1}'), undefined);
+});
+
+test('needs resolve marks the path and its lock stays mine', () => {
+  const st = status([
+    { path: 'Content/m.umap', mode: 'exclusive', revision: 3, states: ['modified', 'needs_resolve'], lock: { owner: 'me', mine: true } },
+    { path: 'README.md', states: ['modified'] },
+  ]);
+  st.counts.needs_resolve = 1;
+  const s = pathStates([{ path: 'Content/m.umap', mode: 'exclusive', revision: 4, lock: { owner: 'me' } }], st, 'me');
+  assert.equal(s.get('Content/m.umap')?.needsResolve, true);
+  assert.equal(s.get('Content/m.umap')?.lock, 'mine');
+  assert.equal(s.get('README.md')?.needsResolve, false);
+  assert.deepEqual(needsResolvePaths(st), ['Content/m.umap']);
+  assert.deepEqual(changesOf(st).working.map((c) => c.path), ['Content/m.umap', 'README.md']);
+});
+
+test('lock documents carry the side to resolve', () => {
+  const doc = parseDoc<LockDoc>(
+    '{"version":1,"lock":{"path":"m.umap","owner":"me","acquired_at":"a","expires_at":"b"},"needs_resolve":{"base":3,"head":4}}',
+  ).doc;
+  assert.deepEqual(doc?.needs_resolve, { base: 3, head: 4 });
+  assert.equal(
+    needsResolveText('m.umap', doc!.needs_resolve),
+    'm.umap has your changes on revision 3, and the lock was taken at revision 4. ' +
+      'Keep Mine makes them an edit of revision 4; Take Theirs brings in revision 4 and keeps yours as m.umap.mine.',
+  );
+  assert.match(needsResolveText('m.umap'), /^m\.umap has your changes on an older revision .* the server's revision/);
+  const theirs = parseDoc<LockDoc>('{"version":1,"lock":{"path":"m.umap","owner":"me"},"kept":"theirs","set_aside":"m.umap.mine"}').doc;
+  assert.equal(theirs?.kept, 'theirs');
+  assert.equal(theirs?.set_aside, 'm.umap.mine');
 });

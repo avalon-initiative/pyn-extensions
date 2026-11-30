@@ -93,12 +93,21 @@ export interface PathState {
   expiresAt?: string | null;
   revision: number | null;
   needsLock: boolean;
+  // Edited on an older revision than the head its lock was taken at; commit and push refuse it until one side is kept.
+  needsResolve: boolean;
 }
 
 // Server files merged with local status: status wins for paths it lists (new local files, workspace revisions).
 export function pathStates(files: FileEntry[], status: StatusDoc, me: string): Map<string, PathState> {
   const out = new Map<string, PathState>();
-  const put = (path: string, mode: Mode, lock: LockInfo | null, revision: number | null, needsLock: boolean) => {
+  const put = (
+    path: string,
+    mode: Mode,
+    lock: LockInfo | null,
+    revision: number | null,
+    needsLock: boolean,
+    needsResolve: boolean,
+  ) => {
     if (mode === '-') return;
     const state: LockState =
       mode === 'shared' ? 'shared' : !lock ? 'free' : lock.mine === true || lock.owner === me ? 'mine' : 'other';
@@ -111,14 +120,16 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string): M
       expiresAt: lock?.expires_at,
       revision,
       needsLock,
+      needsResolve,
     });
   };
-  for (const f of files) put(f.path, f.mode, f.lock, f.revision, false);
+  for (const f of files) put(f.path, f.mode, f.lock, f.revision, false, false);
   for (const f of status.files) {
     const needsLock = f.states.includes('needs_lock') || f.states.includes('blocked_by_lock');
     const known = out.get(f.path);
     if (f.states.includes('deleted_locally') && !known) continue;
-    put(f.path, f.mode === '-' ? (known?.mode ?? '-') : f.mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock);
+    const mode = f.mode === '-' ? (known?.mode ?? '-') : f.mode;
+    put(f.path, mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock, f.states.includes('needs_resolve'));
   }
   return out;
 }
@@ -177,6 +188,31 @@ export function parseLockEvent(line: string): LockEvent | undefined {
 
 export function isRelease(e: LockEvent): boolean {
   return e.type === 'lock.released' || e.type === 'lock.expired' || e.type === 'lock.forced';
+}
+
+export interface Pending {
+  base: number;
+  head: number;
+}
+
+// `lock --json`; `needs_resolve` when the copy was edited on an older revision, `kept` and `set_aside` after a side is kept.
+export interface LockDoc {
+  lock: LockInfo & { path: string };
+  needs_resolve?: Pending;
+  kept?: 'mine' | 'theirs';
+  set_aside?: string;
+}
+
+export function needsResolveText(path: string, p?: Pending): string {
+  const head = p ? `revision ${p.head}` : 'the server\'s revision';
+  const edited = p
+    ? `${path} has your changes on revision ${p.base}, and the lock was taken at revision ${p.head}.`
+    : `${path} has your changes on an older revision than the one its lock was taken at.`;
+  return `${edited} Keep Mine makes them an edit of ${head}; Take Theirs brings in ${head} and keeps yours as ${path}.mine.`;
+}
+
+export function needsResolvePaths(status: StatusDoc): string[] {
+  return status.files.filter((f) => f.states.includes('needs_resolve')).map((f) => f.path);
 }
 
 // Newest first, without duplicates.
