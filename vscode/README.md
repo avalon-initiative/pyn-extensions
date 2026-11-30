@@ -14,6 +14,17 @@ Status: development builds only (run from source). Tracked in #3.
 - **Source Control view**: a `pyn` provider with Merge Changes, Staged Changes and Changes groups, stage, unstage and discard,
   commit from the message box (Ctrl+Enter), push, update and sync, and quick diff in the editor gutter against the revision
   the workspace has. The status bar shows files behind and commits to publish, and how many locks you hold.
+- **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs the workspace's
+  revision against the server's.
+- **Commit menu** (Source Control `...`): Commit, Undo Last Commit and Use Previous Commit Message. Undo works on unpublished
+  local commits only (published history is immutable): it drops the commit with `pyn reset --soft HEAD~1`, keeps its changes
+  staged and puts its message back in the box. An empty message box asks for a message. Up and Down in the box walk earlier
+  messages.
+- **Merge conflicts**: Accept Current and Accept Incoming on each file in Merge Changes (Accept All on the group), backed by
+  `pyn checkout --ours|--theirs`; staging a file marks it resolved, after a confirmation if it still has conflict markers.
+- **Web app links**: Open File in Web App (explorer, editor tab, Source Control and Locks view menus) and Open Repository in
+  Web App (Source Control `...`), using the workspace's server and repository. Show Lock Holder says who holds a file's lock,
+  since when and until when.
 - **Locks view** (in the Source Control side bar): every exclusive file, grouped as Locked by You, Locked by Others and Up for
   Grabs, with inline Lock, Unlock and Notify Me When Free. Lock changes arrive live from the server.
 - **Explorer badges**: each state has its own shape and colour: a green merge icon on shared files, a yellow person on

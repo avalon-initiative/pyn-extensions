@@ -1,6 +1,18 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { changesOf, lockGroups, parseDoc, parseLockEvent, pathStates, StatusDoc, FileEntry } from '../src/model';
+import {
+  changesOf,
+  hasConflictMarkers,
+  lockGroups,
+  lockHolderText,
+  parseDoc,
+  parseLockEvent,
+  pathStates,
+  pushHistory,
+  webUrl,
+  StatusDoc,
+  FileEntry,
+} from '../src/model';
 
 const status = (files: Partial<StatusDoc['files'][number]>[]): StatusDoc => ({
   files: files.map((f) => ({ path: 'x', mode: 'shared', revision: 1, staged: '-', states: [], lock: null, ...f })),
@@ -14,7 +26,7 @@ test('changes split into staged, working and merge groups', () => {
       { path: 'README.md', staged: 'modified', states: ['modified'] },
       { path: 'docs/new.md', mode: '-', revision: null, states: ['untracked'] },
       { path: 'gone.txt', states: ['deleted_locally'] },
-      { path: 'a.txt', states: ['unmerged', 'modified'] },
+      { path: 'a.txt', states: ['unmerged', 'modified', 'behind'] },
       { path: 'Content/m.umap', mode: 'exclusive', states: ['local_commit', 'needs_lock'] },
       { path: 'behind.txt', states: ['behind'] },
     ]),
@@ -29,6 +41,64 @@ test('changes split into staged, working and merge groups', () => {
     ],
   );
   assert.deepEqual(c.merge.map((x) => x.path), ['a.txt']);
+  assert.deepEqual(c.incoming.map((x) => x.path), ['behind.txt']);
+});
+
+test('incoming changes carry the server revision', () => {
+  const c = changesOf(
+    status([
+      { path: 'a.txt', revision: 1, states: ['behind', 'local_commit'] },
+      { path: 'new.txt', revision: null, states: ['behind'] },
+      { path: 'gone.txt', revision: 2, states: ['behind'] },
+    ]),
+    [
+      { path: 'a.txt', mode: 'shared', revision: 3, lock: null },
+      { path: 'new.txt', mode: 'shared', revision: 1, lock: null },
+    ],
+  );
+  assert.deepEqual(
+    c.incoming.map((x) => [x.path, x.kind, x.revision, x.head]),
+    [
+      ['a.txt', 'modified', 1, 3],
+      ['new.txt', 'added', null, 1],
+      ['gone.txt', 'deleted', 2, null],
+    ],
+  );
+  assert.equal(c.working.length, 0);
+});
+
+test('message history is newest first without duplicates', () => {
+  let h = pushHistory([], 'one');
+  h = pushHistory(h, 'two');
+  h = pushHistory(h, ' one ');
+  h = pushHistory(h, '   ');
+  assert.deepEqual(h, ['one', 'two']);
+  assert.deepEqual(pushHistory(['a', 'b', 'c'], 'd', 3), ['d', 'a', 'b']);
+});
+
+test('conflict markers need all three lines', () => {
+  assert.equal(hasConflictMarkers('a\n<<<<<<< HEAD\nx\n||||||| base\n=======\ny\n>>>>>>> origin/main\n'), true);
+  assert.equal(hasConflictMarkers('a\n=======\nheading underline\n'), false);
+  assert.equal(hasConflictMarkers('<<<<<<< HEAD\nx\n'), false);
+});
+
+test('web urls follow the web app routes', () => {
+  assert.equal(webUrl('https://dev.pynlab.cloud/', 'lv/vscode-demo'), 'https://dev.pynlab.cloud/lv/vscode-demo');
+  assert.equal(
+    webUrl('https://dev.pynlab.cloud', 'lv/vscode-demo', 'docs/my notes#1.md'),
+    'https://dev.pynlab.cloud/lv/vscode-demo/blob/docs/my%20notes%231.md',
+  );
+});
+
+test('lock holder text names the holder and the lease', () => {
+  const when = (iso: string) => iso.slice(0, 10);
+  const base = { path: 'm.umap', mode: 'exclusive' as const, revision: 1, needsLock: false };
+  assert.equal(
+    lockHolderText({ ...base, lock: 'other', owner: 'bob', acquiredAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z' }, when),
+    'm.umap is locked by bob since 2026-11-01. The lease ends 2026-11-02.',
+  );
+  assert.equal(lockHolderText({ ...base, lock: 'mine' }, when), 'You hold the lock on m.umap.');
+  assert.equal(lockHolderText({ ...base, lock: 'free' }, when), 'Nobody holds the lock on m.umap.');
 });
 
 test('path states classify shared, free, mine and others', () => {

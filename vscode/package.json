@@ -160,7 +160,19 @@
       { "command": "pyn.unlock", "title": "Unlock", "category": "pyn", "icon": "$(unlock)" },
       { "command": "pyn.queue", "title": "Notify Me When Free", "category": "pyn", "icon": "$(bell)" },
       { "command": "pyn.unqueue", "title": "Stop Waiting", "category": "pyn", "icon": "$(bell-slash)" },
-      { "command": "pyn.showOutput", "title": "Show Output", "category": "pyn", "icon": "$(output)" }
+      { "command": "pyn.showOutput", "title": "Show Output", "category": "pyn", "icon": "$(output)" },
+      { "command": "pyn.undoCommit", "title": "Undo Last Commit", "category": "pyn", "icon": "$(discard)" },
+      { "command": "pyn.pickCommitMessage", "title": "Use Previous Commit Message...", "category": "pyn", "icon": "$(history)" },
+      { "command": "pyn.acceptCurrent", "title": "Accept Current", "category": "pyn" },
+      { "command": "pyn.acceptIncoming", "title": "Accept Incoming", "category": "pyn" },
+      { "command": "pyn.acceptAllCurrent", "title": "Accept All Current", "category": "pyn" },
+      { "command": "pyn.acceptAllIncoming", "title": "Accept All Incoming", "category": "pyn" },
+      { "command": "pyn.openFileInWeb", "title": "Open File in Web App", "category": "pyn", "icon": "$(link-external)" },
+      { "command": "pyn.openRepositoryInWeb", "title": "Open Repository in Web App", "category": "pyn", "icon": "$(link-external)" },
+      { "command": "pyn.showLockHolder", "title": "Show Lock Holder", "category": "pyn", "icon": "$(person)" }
+    ],
+    "submenus": [
+      { "id": "pyn.commitMenu", "label": "Commit" }
     ],
     "menus": {
       "commandPalette": [
@@ -171,30 +183,53 @@
         { "command": "pyn.openChange", "when": "false" },
         { "command": "pyn.queue", "when": "false" },
         { "command": "pyn.unqueue", "when": "false" },
+        { "command": "pyn.acceptCurrent", "when": "false" },
+        { "command": "pyn.acceptIncoming", "when": "false" },
+        { "command": "pyn.acceptAllCurrent", "when": "pyn.active" },
+        { "command": "pyn.acceptAllIncoming", "when": "pyn.active" },
+        { "command": "pyn.undoCommit", "when": "pyn.active" },
+        { "command": "pyn.pickCommitMessage", "when": "pyn.active" },
+        { "command": "pyn.openFileInWeb", "when": "pyn.active" },
+        { "command": "pyn.openRepositoryInWeb", "when": "pyn.active" },
+        { "command": "pyn.showLockHolder", "when": "pyn.active" },
         { "command": "pyn.lock", "when": "pyn.active" },
         { "command": "pyn.unlock", "when": "pyn.active" }
       ],
       "scm/title": [
         { "command": "pyn.commit", "group": "navigation@1", "when": "scmProvider == pyn" },
         { "command": "pyn.refresh", "group": "navigation@2", "when": "scmProvider == pyn" },
+        { "submenu": "pyn.commitMenu", "group": "1_commit@1", "when": "scmProvider == pyn" },
         { "command": "pyn.update", "group": "1_sync@1", "when": "scmProvider == pyn" },
         { "command": "pyn.push", "group": "1_sync@2", "when": "scmProvider == pyn" },
         { "command": "pyn.sync", "group": "1_sync@3", "when": "scmProvider == pyn" },
         { "command": "pyn.stageAll", "group": "2_changes@1", "when": "scmProvider == pyn" },
         { "command": "pyn.unstageAll", "group": "2_changes@2", "when": "scmProvider == pyn" },
-        { "command": "pyn.showOutput", "group": "3_output", "when": "scmProvider == pyn" }
+        { "command": "pyn.openRepositoryInWeb", "group": "3_output@1", "when": "scmProvider == pyn" },
+        { "command": "pyn.showOutput", "group": "3_output@2", "when": "scmProvider == pyn" }
+      ],
+      "pyn.commitMenu": [
+        { "command": "pyn.commit", "group": "1_commit@1" },
+        { "command": "pyn.undoCommit", "group": "3_undo@1" },
+        { "command": "pyn.pickCommitMessage", "group": "4_message@1" }
       ],
       "scm/resourceGroup/context": [
         { "command": "pyn.stageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == changes" },
-        { "command": "pyn.unstageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == staged" }
+        { "command": "pyn.unstageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == staged" },
+        { "command": "pyn.update", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == incoming" },
+        { "command": "pyn.acceptAllCurrent", "group": "1_merge@1", "when": "scmProvider == pyn && scmResourceGroup == merge" },
+        { "command": "pyn.acceptAllIncoming", "group": "1_merge@2", "when": "scmProvider == pyn && scmResourceGroup == merge" }
       ],
       "scm/resourceState/context": [
         { "command": "pyn.openFile", "group": "inline@1", "when": "scmProvider == pyn" },
         { "command": "pyn.discard", "group": "inline@2", "when": "scmProvider == pyn && scmResourceGroup == changes" },
-        { "command": "pyn.stage", "group": "inline@3", "when": "scmProvider == pyn && scmResourceGroup != staged" },
+        { "command": "pyn.stage", "group": "inline@3", "when": "scmProvider == pyn && scmResourceGroup =~ /^(changes|merge)$/" },
+        { "command": "pyn.acceptCurrent", "group": "1_merge@1", "when": "scmProvider == pyn && scmResourceGroup == merge" },
+        { "command": "pyn.acceptIncoming", "group": "1_merge@2", "when": "scmProvider == pyn && scmResourceGroup == merge" },
         { "command": "pyn.unstage", "group": "inline@3", "when": "scmProvider == pyn && scmResourceGroup == staged" },
         { "command": "pyn.lock", "group": "2_lock@1", "when": "scmProvider == pyn" },
-        { "command": "pyn.unlock", "group": "2_lock@2", "when": "scmProvider == pyn" }
+        { "command": "pyn.unlock", "group": "2_lock@2", "when": "scmProvider == pyn" },
+        { "command": "pyn.showLockHolder", "group": "2_lock@3", "when": "scmProvider == pyn" },
+        { "command": "pyn.openFileInWeb", "group": "3_web@1", "when": "scmProvider == pyn" }
       ],
       "view/title": [
         { "command": "pyn.refresh", "group": "navigation", "when": "view == pyn.locks" }
@@ -204,15 +239,21 @@
         { "command": "pyn.unlock", "group": "inline", "when": "view == pyn.locks && viewItem == lock-mine" },
         { "command": "pyn.queue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other" },
         { "command": "pyn.unqueue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other-waiting" },
-        { "command": "pyn.openFile", "group": "1_open", "when": "view == pyn.locks && viewItem =~ /^lock-/" }
+        { "command": "pyn.openFile", "group": "1_open@1", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
+        { "command": "pyn.openFileInWeb", "group": "1_open@2", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
+        { "command": "pyn.showLockHolder", "group": "2_lock@1", "when": "view == pyn.locks && viewItem =~ /^lock-/" }
       ],
       "explorer/context": [
         { "command": "pyn.lock", "group": "7_pyn@1", "when": "pyn.active && !explorerResourceIsFolder" },
-        { "command": "pyn.unlock", "group": "7_pyn@2", "when": "pyn.active && !explorerResourceIsFolder" }
+        { "command": "pyn.unlock", "group": "7_pyn@2", "when": "pyn.active && !explorerResourceIsFolder" },
+        { "command": "pyn.showLockHolder", "group": "7_pyn@3", "when": "pyn.active && !explorerResourceIsFolder" },
+        { "command": "pyn.openFileInWeb", "group": "7_pyn@4", "when": "pyn.active && !explorerResourceIsFolder" }
       ],
       "editor/title/context": [
         { "command": "pyn.lock", "group": "7_pyn@1", "when": "pyn.active" },
-        { "command": "pyn.unlock", "group": "7_pyn@2", "when": "pyn.active" }
+        { "command": "pyn.unlock", "group": "7_pyn@2", "when": "pyn.active" },
+        { "command": "pyn.showLockHolder", "group": "7_pyn@3", "when": "pyn.active" },
+        { "command": "pyn.openFileInWeb", "group": "7_pyn@4", "when": "pyn.active" }
       ]
     }
   },
