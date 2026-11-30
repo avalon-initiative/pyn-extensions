@@ -38,21 +38,30 @@ export interface Change {
   kind: ChangeKind;
   mode: Mode;
   revision: number | null;
+  head?: number | null;
 }
 
 export interface Changes {
   staged: Change[];
   working: Change[];
   merge: Change[];
+  incoming: Change[];
 }
 
-export function changesOf(status: StatusDoc): Changes {
-  const out: Changes = { staged: [], working: [], merge: [] };
+// `files` is the server listing; an incoming change's `head` is the server's revision of the path.
+export function changesOf(status: StatusDoc, files: FileEntry[] = []): Changes {
+  const out: Changes = { staged: [], working: [], merge: [], incoming: [] };
+  const server = new Map(files.map((f) => [f.path, f]));
   for (const f of status.files) {
     const base = { path: f.path, mode: f.mode, revision: f.revision };
     if (f.states.includes('unmerged')) {
       out.merge.push({ ...base, kind: 'conflict' });
       continue;
+    }
+    if (f.states.includes('behind')) {
+      const head = server.get(f.path)?.revision ?? null;
+      const kind: ChangeKind = f.revision === null ? 'added' : head === null ? 'deleted' : 'modified';
+      out.incoming.push({ ...base, kind, head });
     }
     if (f.staged !== '-') {
       out.staged.push({ ...base, kind: f.staged === 'added' ? 'added' : f.staged });
@@ -78,6 +87,7 @@ export interface PathState {
   mode: Mode;
   lock: LockState;
   owner?: string;
+  acquiredAt?: string;
   expiresAt?: string | null;
   revision: number | null;
   needsLock: boolean;
@@ -95,6 +105,7 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string): M
       mode,
       lock: state,
       owner: lock?.owner,
+      acquiredAt: lock?.acquired_at,
       expiresAt: lock?.expires_at,
       revision,
       needsLock,
@@ -164,4 +175,37 @@ export function parseLockEvent(line: string): LockEvent | undefined {
 
 export function isRelease(e: LockEvent): boolean {
   return e.type === 'lock.released' || e.type === 'lock.expired' || e.type === 'lock.forced';
+}
+
+// Newest first, without duplicates.
+export function pushHistory(history: readonly string[], message: string, max = 50): string[] {
+  const m = message.trim();
+  if (!m) return [...history];
+  return [m, ...history.filter((h) => h !== m)].slice(0, max);
+}
+
+export function hasConflictMarkers(text: string): boolean {
+  return /^<{7}(?: |$)[\s\S]*^={7}$[\s\S]*^>{7}(?: |$)/m.test(text);
+}
+
+// Web app routes (pyn-web): `/<owner>/<name>` and `/<owner>/<name>/blob/<path>`, on the server's origin.
+export function webUrl(server: string, repo: string, rel?: string): string {
+  const seg = (s: string) => s.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  const base = `${server.trim().replace(/\/+$/, '')}/${seg(repo)}`;
+  return rel ? `${base}/blob/${seg(rel)}` : base;
+}
+
+export function lockHolderText(state: PathState, when: (iso: string) => string): string {
+  const lease = state.expiresAt ? ` The lease ends ${when(state.expiresAt)}.` : '';
+  const since = state.acquiredAt ? ` since ${when(state.acquiredAt)}` : '';
+  switch (state.lock) {
+    case 'shared':
+      return `${state.path} is shared: it merges and needs no lock.`;
+    case 'free':
+      return `Nobody holds the lock on ${state.path}.`;
+    case 'mine':
+      return `You hold the lock on ${state.path}${since}.${lease}`;
+    case 'other':
+      return `${state.path} is locked by ${state.owner}${since}.${lease}`;
+  }
 }

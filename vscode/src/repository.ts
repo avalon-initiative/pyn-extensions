@@ -38,6 +38,7 @@ export class Resource implements vscode.SourceControlResourceState {
     readonly repo: Repository,
     readonly change: Change,
     readonly staged: boolean,
+    readonly incoming = false,
   ) {}
 
   get resourceUri(): vscode.Uri {
@@ -54,7 +55,7 @@ export class Resource implements vscode.SourceControlResourceState {
     return {
       strikeThrough: this.change.kind === 'deleted',
       faded: false,
-      tooltip: `${TITLES[this.change.kind]}${this.staged ? ' (staged)' : ''}, ${this.change.mode}${lock}`,
+      tooltip: `${TITLES[this.change.kind]}${this.staged ? ' (staged)' : this.incoming ? ' on the server' : ''}, ${this.change.mode}${lock}`,
     };
   }
 
@@ -68,13 +69,15 @@ export class Repository implements vscode.Disposable {
   private readonly stagedGroup: vscode.SourceControlResourceGroup;
   private readonly workingGroup: vscode.SourceControlResourceGroup;
   private readonly mergeGroup: vscode.SourceControlResourceGroup;
+  private readonly incomingGroup: vscode.SourceControlResourceGroup;
   private readonly disposables: vscode.Disposable[] = [];
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
 
   me = '';
+  repoName = '';
   status: StatusDoc = { files: [], counts: {}, unpublished_commits: 0 };
-  changes: Changes = { staged: [], working: [], merge: [] };
+  changes: Changes = { staged: [], working: [], merge: [], incoming: [] };
   states = new Map<string, PathState>();
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
@@ -98,9 +101,11 @@ export class Repository implements vscode.Disposable {
     this.mergeGroup = this.scm.createResourceGroup('merge', 'Merge Changes');
     this.stagedGroup = this.scm.createResourceGroup('staged', 'Staged Changes');
     this.workingGroup = this.scm.createResourceGroup('changes', 'Changes');
+    this.incomingGroup = this.scm.createResourceGroup('incoming', 'Incoming Changes');
     this.mergeGroup.hideWhenEmpty = true;
     this.stagedGroup.hideWhenEmpty = true;
-    this.disposables.push(this.scm, this.mergeGroup, this.stagedGroup, this.workingGroup, this.changed);
+    this.incomingGroup.hideWhenEmpty = true;
+    this.disposables.push(this.scm, this.mergeGroup, this.stagedGroup, this.workingGroup, this.incomingGroup, this.changed);
 
     const fsWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**'));
     const onFs = (uri: vscode.Uri) => {
@@ -148,9 +153,15 @@ export class Repository implements vscode.Disposable {
     return baseUri(this.root, change.path, change.revision);
   }
 
+  headOf(change: Change): vscode.Uri | undefined {
+    if (change.head === null || change.head === undefined) return undefined;
+    return baseUri(this.root, change.path, change.head);
+  }
+
   async start(): Promise<void> {
-    const who = await this.cli.json<{ user: string }>(this.root, ['whoami']);
+    const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
     this.me = who.user;
+    this.repoName = who.repo ?? '';
     await this.refresh();
     this.watchLocks();
   }
@@ -206,12 +217,13 @@ export class Repository implements vscode.Disposable {
       this.cli.json<{ files: FileEntry[] }>(this.root, ['files']),
     ]);
     this.status = status;
-    this.changes = changesOf(status);
+    this.changes = changesOf(status, files.files);
     this.states = pathStates(files.files, status, this.me);
     const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
     this.mergeGroup.resourceStates = toRes(this.changes.merge, false);
     this.stagedGroup.resourceStates = toRes(this.changes.staged, true);
     this.workingGroup.resourceStates = toRes(this.changes.working, false);
+    this.incomingGroup.resourceStates = this.changes.incoming.map((c) => new Resource(this, c, false, true));
     this.scm.count = this.changes.merge.length + this.changes.staged.length + this.changes.working.length;
     this.updateStatusBar();
     this.changed.fire();
@@ -249,6 +261,15 @@ export class Repository implements vscode.Disposable {
     this.waiting.delete(rel);
     await this.refresh();
     return doc.lock;
+  }
+
+  async server(): Promise<string> {
+    return (await this.cli.exec(this.root, ['config', 'get', 'server'])).trim();
+  }
+
+  // Message of the newest commit; callers check that it is an unpublished local one.
+  async lastMessage(): Promise<string> {
+    return (await this.cli.exec(this.root, ['log', '-1', '--format=%B'])).trim();
   }
 
   async unlock(rel: string): Promise<void> {

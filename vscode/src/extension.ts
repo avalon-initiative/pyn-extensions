@@ -7,6 +7,7 @@ import { Decorations, describe } from './decorations';
 import { LocksView } from './locksView';
 import { ActiveFileStatus } from './activeFile';
 import { Resource, Repository } from './repository';
+import { hasConflictMarkers, lockHolderText, pushHistory, webUrl } from './model';
 
 let repos: Repository[] = [];
 
@@ -129,14 +130,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     }
   };
 
+  const historyKey = (repo: Repository) => `pyn.messages:${repo.root}`;
+  const history = (repo: Repository) => context.workspaceState.get<string[]>(historyKey(repo), []);
+  const remember = (repo: Repository, msg: string) =>
+    context.workspaceState.update(historyKey(repo), pushHistory(history(repo), msg));
+
+  const askMessage = async (repo: Repository): Promise<string | undefined> => {
+    const typed = repo.scm.inputBox.value.trim();
+    if (typed) return typed;
+    const value = await vscode.window.showInputBox({
+      placeHolder: 'Commit message',
+      prompt: 'Please provide a commit message',
+      ignoreFocusOut: true,
+    });
+    return value?.trim() || undefined;
+  };
+
+  const committed = async (repo: Repository, msg: string) => {
+    await remember(repo, msg);
+    repo.scm.inputBox.value = '';
+    await repo.refresh();
+  };
+
   const commit = async (arg?: unknown) => {
     const repo = repoFor(arg);
     if (!repo) return;
-    const msg = repo.scm.inputBox.value.trim();
-    if (!msg) {
-      void vscode.window.showWarningMessage('Write a commit message first.');
-      return;
-    }
+    const msg = await askMessage(repo);
+    if (!msg) return;
     const args = ['commit', '-m', msg];
     if (!repo.changes.staged.length) {
       if (!repo.changes.working.length) {
@@ -157,8 +177,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       args.push('-a', '-u');
     }
     await withProgress('Committing', () => repo.cli.exec(repo.root, args));
-    repo.scm.inputBox.value = '';
-    await repo.refresh();
+    await committed(repo, msg);
     if (vscode.workspace.getConfiguration('pyn').get<boolean>('pushAfterCommit', false)) await push(repo);
   };
 
@@ -188,8 +207,78 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await repo.refresh();
   };
 
-  const update = async (arg?: unknown) => {
+  // Unpublished commits only: the server's history is immutable, and `commit --amend` is git-only.
+  const unpublished = async (repo: Repository, what: string): Promise<boolean> => {
+    await repo.refresh();
+    if (repo.changes.merge.length) {
+      void vscode.window.showWarningMessage(`Cannot ${what} while a merge is in progress.`);
+      return false;
+    }
+    if (repo.status.unpublished_commits > 0) return true;
+    void vscode.window.showInformationMessage(`There is no unpublished commit to ${what}: published commits cannot change.`);
+    return false;
+  };
+
+  const undoCommit = async (arg?: unknown) => {
     const repo = repoFor(arg);
+    if (!repo || !(await unpublished(repo, 'undo'))) return;
+    const msg = await repo.lastMessage();
+    await withProgress('Undoing Last Commit', () => repo.cli.exec(repo.root, ['reset', '--soft', 'HEAD~1']));
+    if (msg && !repo.scm.inputBox.value.trim()) repo.scm.inputBox.value = msg;
+    await repo.refresh();
+  };
+
+  // Drops the tip commit keeping its changes staged, then commits them with the staged changes.
+  const commitAmend = async (arg?: unknown) => {
+    const repo = repoFor(arg);
+    if (!repo || !(await unpublished(repo, 'amend'))) return;
+    const msg = repo.scm.inputBox.value.trim() || (await repo.lastMessage());
+    if (!msg) return;
+    await withProgress('Committing (Amend)', async () => {
+      await repo.cli.exec(repo.root, ['reset', '--soft', 'HEAD~1']);
+      try {
+        await repo.cli.exec(repo.root, ['commit', '-m', msg]);
+      } catch (e) {
+        repo.scm.inputBox.value = msg;
+        await repo.refresh();
+        throw new Error(`${message(e)}\nThe last commit was undone; its changes are staged.`);
+      }
+    });
+    await committed(repo, msg);
+  };
+
+  const pickMessage = async (arg?: unknown) => {
+    const repo = repoFor(arg);
+    if (!repo) return;
+    const items = history(repo);
+    if (!items.length) {
+      void vscode.window.showInformationMessage('No commit messages yet in this workspace.');
+      return;
+    }
+    const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Select a previous commit message' });
+    if (pick !== undefined) repo.scm.inputBox.value = pick;
+  };
+
+  const accept = (side: '--ours' | '--theirs', all: boolean) => async (arg: unknown, more: unknown) => {
+    const repo = all ? repoFor(groupRepo(arg) ?? arg) : resources(arg, more)[0]?.repo;
+    if (!repo) return;
+    const paths = all ? repo.changes.merge.map((c) => c.path) : resources(arg, more).map((r) => r.change.path);
+    if (!paths.length) return;
+    await repo.cli.exec(repo.root, ['checkout', side, '--', ...paths]);
+    await repo.refresh();
+  };
+
+  const openInWeb = async (arg: unknown, file: boolean) => {
+    const t = file ? target(arg) : undefined;
+    const repo = t?.repo ?? repoFor(arg);
+    if (!repo || (file && !t)) return;
+    if (!repo.repoName) throw new Error('This workspace names no repository.');
+    const url = webUrl(await repo.server(), repo.repoName, t?.rel);
+    await vscode.env.openExternal(vscode.Uri.parse(url));
+  };
+
+  const update = async (arg?: unknown) => {
+    const repo = repoFor(groupRepo(arg) ?? arg);
     if (!repo) return;
     await withProgress('Updating', () => repo.cli.exec(repo.root, ['update']));
     await repo.refresh();
@@ -209,9 +298,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (repo && repo.status.unpublished_commits > 0) await push(repo);
     })),
     vscode.commands.registerCommand('pyn.stage', guard(async (arg: unknown, more: unknown) => {
-      const list = resources(arg, more);
+      const list = resources(arg, more).filter((r) => !r.incoming);
       if (!list.length) return;
       const repo = list[0].repo;
+      const marked: string[] = [];
+      for (const r of list.filter((x) => x.change.kind === 'conflict')) {
+        const text = await vscode.workspace.fs.readFile(r.resourceUri).then((b) => Buffer.from(b).toString('utf8'), () => '');
+        if (hasConflictMarkers(text)) marked.push(r.change.path);
+      }
+      if (marked.length) {
+        const pick = await vscode.window.showWarningMessage(
+          `${marked.length === 1 ? marked[0] : `${marked.length} files`} still contain${marked.length === 1 ? 's' : ''} conflict markers. Stage anyway?`,
+          { modal: true },
+          'Stage',
+        );
+        if (!pick) return;
+      }
       await repo.cli.exec(repo.root, ['add', '--', ...list.map((r) => r.change.path)]);
       await repo.refresh();
     })),
@@ -260,6 +362,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.openChange', guard(async (res: Resource) => {
       const base = res.repo.baseOf(res.change);
       const name = path.basename(res.change.path);
+      if (res.incoming) {
+        const head = res.repo.headOf(res.change);
+        if (base && head) await vscode.commands.executeCommand('vscode.diff', base, head, `${name} (Incoming)`);
+        else if (head ?? base) await vscode.commands.executeCommand('vscode.open', head ?? base, {}, `${name} (Incoming)`);
+        return;
+      }
       if (res.change.kind === 'deleted' && base) {
         await vscode.commands.executeCommand('vscode.open', base, {}, `${name} (Deleted)`);
       } else if (base) {
@@ -297,6 +405,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (!t) return;
       t.repo.waiting.delete(t.rel);
       locksView.refresh();
+    })),
+    vscode.commands.registerCommand('pyn.commitAmend', guard(commitAmend)),
+    vscode.commands.registerCommand('pyn.undoCommit', guard(undoCommit)),
+    vscode.commands.registerCommand('pyn.pickCommitMessage', guard(pickMessage)),
+    vscode.commands.registerCommand('pyn.acceptCurrent', guard(accept('--ours', false))),
+    vscode.commands.registerCommand('pyn.acceptIncoming', guard(accept('--theirs', false))),
+    vscode.commands.registerCommand('pyn.acceptAllCurrent', guard(accept('--ours', true))),
+    vscode.commands.registerCommand('pyn.acceptAllIncoming', guard(accept('--theirs', true))),
+    vscode.commands.registerCommand('pyn.openFileInWeb', guard((arg?: unknown) => openInWeb(arg, true))),
+    vscode.commands.registerCommand('pyn.openRepositoryInWeb', guard((arg?: unknown) => openInWeb(arg, false))),
+    vscode.commands.registerCommand('pyn.showLockHolder', guard(async (arg?: unknown) => {
+      const t = target(arg);
+      if (!t) return;
+      await t.repo.refresh();
+      const state = t.repo.stateOf(t.rel);
+      const text = state ? lockHolderText(state, (iso) => new Date(iso).toLocaleString()) : `${t.rel} is not in the repository yet.`;
+      const action = state?.lock === 'free' ? 'Lock' : state?.lock === 'other' ? 'Notify Me When Free' : undefined;
+      const pick = await vscode.window.showInformationMessage(text, ...(action ? [action] : []));
+      if (pick === 'Lock') await vscode.commands.executeCommand('pyn.lock', t.repo.uriOf(t.rel));
+      if (pick === 'Notify Me When Free') await vscode.commands.executeCommand('pyn.queue', t.repo.uriOf(t.rel));
     })),
     vscode.commands.registerCommand('pyn.showOutput', () => output.show()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void open()),
