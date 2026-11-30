@@ -1,7 +1,7 @@
 {
   "name": "pyn",
   "displayName": "pyn",
-  "description": "Locks, status and exclusive paths for pyn repositories.",
+  "description": "Source control, locks and exclusive paths for pyn repositories.",
   "version": "0.0.0",
   "private": true,
   "publisher": "avalon-initiative",
@@ -14,5 +14,202 @@
   "engines": {
     "vscode": "^1.90.0"
   },
-  "categories": ["SCM Providers"]
+  "categories": [
+    "SCM Providers"
+  ],
+  "main": "./out/src/extension.js",
+  "enabledApiProposals": [
+    "codiconDecoration"
+  ],
+  "activationEvents": [
+    "workspaceContains:.pyn"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "pyn",
+      "properties": {
+        "pyn.path": {
+          "type": "string",
+          "default": "pyn",
+          "description": "Path to the pyn CLI."
+        },
+        "pyn.explorer.badges": {
+          "type": "string",
+          "enum": [
+            "icons",
+            "letters",
+            "off"
+          ],
+          "default": "icons",
+          "enumDescriptions": [
+            "Icons for shared, exclusive and locked files. Needs the codiconDecoration API (see the README).",
+            "Text symbols, for VS Code started without the proposed API.",
+            "No pyn badges in the explorer."
+          ],
+          "description": "How the explorer marks each file's mode and lock."
+        },
+        "pyn.refreshInterval": {
+          "type": "number",
+          "default": 60,
+          "minimum": 0,
+          "description": "Seconds between background refreshes of files and server state (0 turns it off). Lock changes arrive live either way."
+        },
+        "pyn.promptToLock": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer to take the lock when opening an exclusive file nobody holds."
+        },
+        "pyn.smartCommit": {
+          "type": "boolean",
+          "default": false,
+          "description": "Commit all changes when nothing is staged, without asking."
+        },
+        "pyn.pushAfterCommit": {
+          "type": "boolean",
+          "default": false,
+          "description": "Publish to the server right after each commit."
+        }
+      }
+    },
+    "colors": [
+      {
+        "id": "pyn.sharedForeground",
+        "description": "Icon colour for shared (mergeable) files.",
+        "defaults": {
+          "dark": "#73C991",
+          "light": "#2D883E",
+          "highContrast": "#73C991",
+          "highContrastLight": "#2D883E"
+        }
+      },
+      {
+        "id": "pyn.exclusiveForeground",
+        "description": "Icon colour for exclusive files nobody holds.",
+        "defaults": {
+          "dark": "#E2C08D",
+          "light": "#895503",
+          "highContrast": "#E2C08D",
+          "highContrastLight": "#895503"
+        }
+      },
+      {
+        "id": "pyn.lockedByYouForeground",
+        "description": "Icon colour for exclusive files you hold.",
+        "defaults": {
+          "dark": "#4FC1FF",
+          "light": "#0070C1",
+          "highContrast": "#4FC1FF",
+          "highContrastLight": "#0070C1"
+        }
+      },
+      {
+        "id": "pyn.lockedByOthersForeground",
+        "description": "Icon colour for exclusive files someone else holds.",
+        "defaults": {
+          "dark": "#F48771",
+          "light": "#B42318",
+          "highContrast": "#F48771",
+          "highContrastLight": "#B42318"
+        }
+      }
+    ],
+    "views": {
+      "scm": [
+        {
+          "id": "pyn.locks",
+          "name": "Locks",
+          "when": "pyn.active"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "pyn.locks",
+        "contents": "No exclusive files in this repository yet."
+      }
+    ],
+    "commands": [
+      { "command": "pyn.refresh", "title": "Refresh", "category": "pyn", "icon": "$(refresh)" },
+      { "command": "pyn.commit", "title": "Commit", "category": "pyn", "icon": "$(check)" },
+      { "command": "pyn.push", "title": "Push", "category": "pyn", "icon": "$(cloud-upload)" },
+      { "command": "pyn.update", "title": "Update", "category": "pyn", "icon": "$(cloud-download)" },
+      { "command": "pyn.sync", "title": "Sync", "category": "pyn", "icon": "$(sync)" },
+      { "command": "pyn.stage", "title": "Stage Changes", "category": "pyn", "icon": "$(add)" },
+      { "command": "pyn.stageAll", "title": "Stage All Changes", "category": "pyn", "icon": "$(add)" },
+      { "command": "pyn.unstage", "title": "Unstage Changes", "category": "pyn", "icon": "$(remove)" },
+      { "command": "pyn.unstageAll", "title": "Unstage All Changes", "category": "pyn", "icon": "$(remove)" },
+      { "command": "pyn.discard", "title": "Discard Changes", "category": "pyn", "icon": "$(discard)" },
+      { "command": "pyn.openFile", "title": "Open File", "category": "pyn", "icon": "$(go-to-file)" },
+      { "command": "pyn.openChange", "title": "Open Changes", "category": "pyn", "icon": "$(compare-changes)" },
+      { "command": "pyn.lock", "title": "Lock", "category": "pyn", "icon": "$(lock)" },
+      { "command": "pyn.unlock", "title": "Unlock", "category": "pyn", "icon": "$(unlock)" },
+      { "command": "pyn.queue", "title": "Notify Me When Free", "category": "pyn", "icon": "$(bell)" },
+      { "command": "pyn.unqueue", "title": "Stop Waiting", "category": "pyn", "icon": "$(bell-slash)" },
+      { "command": "pyn.showOutput", "title": "Show Output", "category": "pyn", "icon": "$(output)" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "pyn.stage", "when": "false" },
+        { "command": "pyn.unstage", "when": "false" },
+        { "command": "pyn.discard", "when": "false" },
+        { "command": "pyn.openFile", "when": "false" },
+        { "command": "pyn.openChange", "when": "false" },
+        { "command": "pyn.queue", "when": "false" },
+        { "command": "pyn.unqueue", "when": "false" },
+        { "command": "pyn.lock", "when": "pyn.active" },
+        { "command": "pyn.unlock", "when": "pyn.active" }
+      ],
+      "scm/title": [
+        { "command": "pyn.commit", "group": "navigation@1", "when": "scmProvider == pyn" },
+        { "command": "pyn.refresh", "group": "navigation@2", "when": "scmProvider == pyn" },
+        { "command": "pyn.update", "group": "1_sync@1", "when": "scmProvider == pyn" },
+        { "command": "pyn.push", "group": "1_sync@2", "when": "scmProvider == pyn" },
+        { "command": "pyn.sync", "group": "1_sync@3", "when": "scmProvider == pyn" },
+        { "command": "pyn.stageAll", "group": "2_changes@1", "when": "scmProvider == pyn" },
+        { "command": "pyn.unstageAll", "group": "2_changes@2", "when": "scmProvider == pyn" },
+        { "command": "pyn.showOutput", "group": "3_output", "when": "scmProvider == pyn" }
+      ],
+      "scm/resourceGroup/context": [
+        { "command": "pyn.stageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == changes" },
+        { "command": "pyn.unstageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == staged" }
+      ],
+      "scm/resourceState/context": [
+        { "command": "pyn.openFile", "group": "inline@1", "when": "scmProvider == pyn" },
+        { "command": "pyn.discard", "group": "inline@2", "when": "scmProvider == pyn && scmResourceGroup == changes" },
+        { "command": "pyn.stage", "group": "inline@3", "when": "scmProvider == pyn && scmResourceGroup != staged" },
+        { "command": "pyn.unstage", "group": "inline@3", "when": "scmProvider == pyn && scmResourceGroup == staged" },
+        { "command": "pyn.lock", "group": "2_lock@1", "when": "scmProvider == pyn" },
+        { "command": "pyn.unlock", "group": "2_lock@2", "when": "scmProvider == pyn" }
+      ],
+      "view/title": [
+        { "command": "pyn.refresh", "group": "navigation", "when": "view == pyn.locks" }
+      ],
+      "view/item/context": [
+        { "command": "pyn.lock", "group": "inline", "when": "view == pyn.locks && viewItem == lock-free" },
+        { "command": "pyn.unlock", "group": "inline", "when": "view == pyn.locks && viewItem == lock-mine" },
+        { "command": "pyn.queue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other" },
+        { "command": "pyn.unqueue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other-waiting" },
+        { "command": "pyn.openFile", "group": "1_open", "when": "view == pyn.locks && viewItem =~ /^lock-/" }
+      ],
+      "explorer/context": [
+        { "command": "pyn.lock", "group": "7_pyn@1", "when": "pyn.active && !explorerResourceIsFolder" },
+        { "command": "pyn.unlock", "group": "7_pyn@2", "when": "pyn.active && !explorerResourceIsFolder" }
+      ],
+      "editor/title/context": [
+        { "command": "pyn.lock", "group": "7_pyn@1", "when": "pyn.active" },
+        { "command": "pyn.unlock", "group": "7_pyn@2", "when": "pyn.active" }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -p . --watch",
+    "test": "tsc -p . && node --test out/tests/*.test.js",
+    "check": "npm run test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.90.0",
+    "typescript": "^5.6.0"
+  }
 }

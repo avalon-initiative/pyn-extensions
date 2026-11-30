@@ -1,0 +1,167 @@
+// Pure state derived from the CLI's JSON documents (docs/cli-json.md in pyn); no vscode import so it unit-tests in node.
+
+export type Mode = 'shared' | 'exclusive' | '-';
+
+export interface LockInfo {
+  owner: string;
+  mine?: boolean;
+  acquired_at?: string;
+  expires_at?: string | null;
+}
+
+export interface StatusFile {
+  path: string;
+  mode: Mode;
+  revision: number | null;
+  staged: '-' | 'added' | 'modified' | 'deleted';
+  states: string[];
+  lock: LockInfo | null;
+}
+
+export interface StatusDoc {
+  files: StatusFile[];
+  counts: Record<string, number>;
+  unpublished_commits: number;
+}
+
+export interface FileEntry {
+  path: string;
+  mode: Mode;
+  revision: number | null;
+  lock: LockInfo | null;
+}
+
+export type ChangeKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflict';
+
+export interface Change {
+  path: string;
+  kind: ChangeKind;
+  mode: Mode;
+  revision: number | null;
+}
+
+export interface Changes {
+  staged: Change[];
+  working: Change[];
+  merge: Change[];
+}
+
+export function changesOf(status: StatusDoc): Changes {
+  const out: Changes = { staged: [], working: [], merge: [] };
+  for (const f of status.files) {
+    const base = { path: f.path, mode: f.mode, revision: f.revision };
+    if (f.states.includes('unmerged')) {
+      out.merge.push({ ...base, kind: 'conflict' });
+      continue;
+    }
+    if (f.staged !== '-') {
+      out.staged.push({ ...base, kind: f.staged === 'added' ? 'added' : f.staged });
+    }
+    const kind = workingKind(f.states);
+    if (kind) out.working.push({ ...base, kind });
+  }
+  return out;
+}
+
+function workingKind(states: string[]): ChangeKind | undefined {
+  if (states.includes('deleted_locally')) return 'deleted';
+  if (states.includes('untracked')) return 'untracked';
+  if (states.includes('new')) return 'added';
+  if (states.includes('modified')) return 'modified';
+  return undefined;
+}
+
+export type LockState = 'shared' | 'free' | 'mine' | 'other';
+
+export interface PathState {
+  path: string;
+  mode: Mode;
+  lock: LockState;
+  owner?: string;
+  expiresAt?: string | null;
+  revision: number | null;
+  needsLock: boolean;
+}
+
+// Server files merged with local status: status wins for paths it lists (new local files, workspace revisions).
+export function pathStates(files: FileEntry[], status: StatusDoc, me: string): Map<string, PathState> {
+  const out = new Map<string, PathState>();
+  const put = (path: string, mode: Mode, lock: LockInfo | null, revision: number | null, needsLock: boolean) => {
+    if (mode === '-') return;
+    const state: LockState =
+      mode === 'shared' ? 'shared' : !lock ? 'free' : lock.mine === true || lock.owner === me ? 'mine' : 'other';
+    out.set(path, {
+      path,
+      mode,
+      lock: state,
+      owner: lock?.owner,
+      expiresAt: lock?.expires_at,
+      revision,
+      needsLock,
+    });
+  };
+  for (const f of files) put(f.path, f.mode, f.lock, f.revision, false);
+  for (const f of status.files) {
+    const needsLock = f.states.includes('needs_lock') || f.states.includes('blocked_by_lock');
+    const known = out.get(f.path);
+    if (f.states.includes('deleted_locally') && !known) continue;
+    put(f.path, f.mode === '-' ? (known?.mode ?? '-') : f.mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock);
+  }
+  return out;
+}
+
+export interface LockGroups {
+  mine: PathState[];
+  others: PathState[];
+  free: PathState[];
+}
+
+export function lockGroups(states: Iterable<PathState>): LockGroups {
+  const g: LockGroups = { mine: [], others: [], free: [] };
+  for (const s of states) {
+    if (s.lock === 'mine') g.mine.push(s);
+    else if (s.lock === 'other') g.others.push(s);
+    else if (s.lock === 'free') g.free.push(s);
+  }
+  const byPath = (a: PathState, b: PathState) => a.path.localeCompare(b.path);
+  g.mine.sort(byPath);
+  g.others.sort(byPath);
+  g.free.sort(byPath);
+  return g;
+}
+
+export interface CliError {
+  code: string;
+  status?: number;
+  message: string;
+  lock?: LockInfo & { path: string };
+}
+
+export function parseDoc<T>(stdout: string): { doc?: T; error?: CliError } {
+  const line = stdout.trim().split('\n').filter(Boolean).pop();
+  if (!line) return {};
+  const parsed = JSON.parse(line) as { error?: CliError } & T;
+  if (parsed.error) return { error: parsed.error };
+  return { doc: parsed };
+}
+
+export interface LockEvent {
+  type: string;
+  path: string;
+  holder: string | null;
+  actor: string | null;
+}
+
+export function parseLockEvent(line: string): LockEvent | undefined {
+  try {
+    const e = JSON.parse(line) as Partial<LockEvent> & { version?: number };
+    if (typeof e.type !== 'string' || typeof e.path !== 'string') return undefined;
+    return { type: e.type, path: e.path, holder: e.holder ?? null, actor: e.actor ?? null };
+  } catch {
+    return undefined;
+  }
+}
+
+export function isRelease(e: LockEvent): boolean {
+  return e.type === 'lock.released' || e.type === 'lock.expired' || e.type === 'lock.forced';
+}
