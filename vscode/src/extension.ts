@@ -207,7 +207,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await repo.refresh();
   };
 
-  // Unpublished commits only: the server's history is immutable, and `commit --amend` is git-only.
+  // Unpublished commits only: published history is immutable.
   const unpublished = async (repo: Repository, what: string): Promise<boolean> => {
     await repo.refresh();
     if (repo.changes.merge.length) {
@@ -226,25 +226,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await withProgress('Undoing Last Commit', () => repo.cli.exec(repo.root, ['reset', '--soft', 'HEAD~1']));
     if (msg && !repo.scm.inputBox.value.trim()) repo.scm.inputBox.value = msg;
     await repo.refresh();
-  };
-
-  // Drops the tip commit keeping its changes staged, then commits them with the staged changes.
-  const commitAmend = async (arg?: unknown) => {
-    const repo = repoFor(arg);
-    if (!repo || !(await unpublished(repo, 'amend'))) return;
-    const msg = repo.scm.inputBox.value.trim() || (await repo.lastMessage());
-    if (!msg) return;
-    await withProgress('Committing (Amend)', async () => {
-      await repo.cli.exec(repo.root, ['reset', '--soft', 'HEAD~1']);
-      try {
-        await repo.cli.exec(repo.root, ['commit', '-m', msg]);
-      } catch (e) {
-        repo.scm.inputBox.value = msg;
-        await repo.refresh();
-        throw new Error(`${message(e)}\nThe last commit was undone; its changes are staged.`);
-      }
-    });
-    await committed(repo, msg);
   };
 
   const pickMessage = async (arg?: unknown) => {
@@ -406,7 +387,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       t.repo.waiting.delete(t.rel);
       locksView.refresh();
     })),
-    vscode.commands.registerCommand('pyn.commitAmend', guard(commitAmend)),
     vscode.commands.registerCommand('pyn.undoCommit', guard(undoCommit)),
     vscode.commands.registerCommand('pyn.pickCommitMessage', guard(pickMessage)),
     vscode.commands.registerCommand('pyn.acceptCurrent', guard(accept('--ours', false))),

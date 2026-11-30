@@ -161,7 +161,6 @@
       { "command": "pyn.queue", "title": "Notify Me When Free", "category": "pyn", "icon": "$(bell)" },
       { "command": "pyn.unqueue", "title": "Stop Waiting", "category": "pyn", "icon": "$(bell-slash)" },
       { "command": "pyn.showOutput", "title": "Show Output", "category": "pyn", "icon": "$(output)" },
-      { "command": "pyn.commitAmend", "title": "Commit (Amend)", "category": "pyn" },
       { "command": "pyn.undoCommit", "title": "Undo Last Commit", "category": "pyn", "icon": "$(discard)" },
       { "command": "pyn.pickCommitMessage", "title": "Use Previous Commit Message...", "category": "pyn", "icon": "$(history)" },
       { "command": "pyn.acceptCurrent", "title": "Accept Current", "category": "pyn" },
@@ -188,7 +187,6 @@
         { "command": "pyn.acceptIncoming", "when": "false" },
         { "command": "pyn.acceptAllCurrent", "when": "pyn.active" },
         { "command": "pyn.acceptAllIncoming", "when": "pyn.active" },
-        { "command": "pyn.commitAmend", "when": "pyn.active" },
         { "command": "pyn.undoCommit", "when": "pyn.active" },
         { "command": "pyn.pickCommitMessage", "when": "pyn.active" },
         { "command": "pyn.openFileInWeb", "when": "pyn.active" },
@@ -211,7 +209,6 @@
       ],
       "pyn.commitMenu": [
         { "command": "pyn.commit", "group": "1_commit@1" },
-        { "command": "pyn.commitAmend", "group": "2_amend@1" },
         { "command": "pyn.undoCommit", "group": "3_undo@1" },
         { "command": "pyn.pickCommitMessage", "group": "4_message@1" }
       ],

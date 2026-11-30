@@ -16,10 +16,9 @@ Status: development builds only (run from source). Tracked in #3.
   the workspace has. The status bar shows files behind and commits to publish, and how many locks you hold.
 - **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs the workspace's
   revision against the server's.
-- **Commit menu** (Source Control `...`): Commit, Commit (Amend), Undo Last Commit and Use Previous Commit Message. Amend and
-  undo work on unpublished local commits only (published history is immutable): undo drops the commit with
-  `pyn reset --soft HEAD~1`, keeps its changes staged and puts its message back in the box; amend does the same and commits
-  again with the box's message (or the old one). An empty message box asks for a message. Up and Down in the box walk earlier
+- **Commit menu** (Source Control `...`): Commit, Undo Last Commit and Use Previous Commit Message. Undo works on unpublished
+  local commits only (published history is immutable): it drops the commit with `pyn reset --soft HEAD~1`, keeps its changes
+  staged and puts its message back in the box. An empty message box asks for a message. Up and Down in the box walk earlier
   messages.
 - **Merge conflicts**: Accept Current and Accept Incoming on each file in Merge Changes (Accept All on the group), backed by
   `pyn checkout --ours|--theirs`; staging a file marks it resolved, after a confirmation if it still has conflict markers.
