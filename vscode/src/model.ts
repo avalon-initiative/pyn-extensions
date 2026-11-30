@@ -19,6 +19,8 @@ export interface StatusFile {
 }
 
 export interface StatusDoc {
+  // Absent from CLIs older than `branch --json`; null on a detached HEAD.
+  branch?: string | null;
   files: StatusFile[];
   counts: Record<string, number>;
   unpublished_commits: number;

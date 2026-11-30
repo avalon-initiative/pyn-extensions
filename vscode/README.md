@@ -14,6 +14,18 @@ Status: development builds only (run from source). Tracked in #3.
 - **Source Control view**: a `pyn` provider with Merge Changes, Staged Changes and Changes groups, stage, unstage and discard,
   commit from the message box (Ctrl+Enter), push, update and sync, and quick diff in the editor gutter against the revision
   the workspace has. The status bar shows files behind and commits to publish, and how many locks you hold.
+- **Branches**: the current branch at the left of the status bar (`main*` with local changes, `+` staged, `!` conflicts).
+  Click it (or Checkout to... in Source Control `...` and the Branch submenu) for a picker of the workspace's branches with
+  Create new branch... and Create new branch from... at the top. Backed by `pyn branch --json`, `pyn switch <branch>` and
+  `pyn switch -c <name> [<start>]`.
+- **File history in the Timeline** (Explorer > Timeline, source "pyn History"): each revision of the open file with its
+  summary, author and time. Clicking one diffs it against the revision before it; Open File at Revision and Compare with
+  Working File are on the item (and its context menu with View Commit and Copy Commit ID). A file with local edits gets an
+  Uncommitted Changes entry on top. Backed by `pyn log --json <path>` and `pyn get <path> --rev <n>`. Unpublished commits are
+  listed but cannot be opened yet: the CLI reads a file only at a published revision. Needs VS Code 1.145 or later.
+- **History view** (in the Source Control side bar): the current branch's newest 50 commits with author and relative time,
+  unpublished ones marked. Clicking a commit opens its message and diff (`pyn show <commit>`); Copy Commit ID is on its
+  context menu. Backed by `pyn log --json`.
 - **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs the workspace's
   revision against the server's.
 - **Commit menu** (Source Control `...`): Commit, Undo Last Commit and Use Previous Commit Message. Undo works on unpublished
@@ -43,7 +55,9 @@ from your existing `pyn login` and workspace. The server stays the only authorit
 
 ## Run it from source
 
-Needs Node.js 22 or later, VS Code 1.90 or later, and the `pyn` CLI (0.3.1 or later).
+Needs Node.js 22 or later, VS Code 1.90 or later, and the `pyn` CLI (0.3.1 or later). The branch item, the Timeline and the
+History view need the next pyn release (or a CLI built from pyn's `main`), for `branch --json` and `log --json`; with an older
+CLI they stay hidden and the rest works as before. The Timeline also needs VS Code 1.145 or later.
 
 1. Install the CLI and sign in once: `pyn login <user> --server https://<your server>`.
 2. Clone a pyn repository somewhere: `pyn clone <owner>/<name> ~/work/<name>`.

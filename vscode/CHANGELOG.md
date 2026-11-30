@@ -13,3 +13,7 @@
   message asks for one.
 - Merge conflicts: Accept Current, Accept Incoming and their Accept All forms; staging a file with conflict markers asks first.
 - Open File and Open Repository in the web app, and Show Lock Holder.
+- Current branch in the status bar with a checkout picker that also creates branches (from the current branch or another).
+- File history in the Timeline: open a revision, diff it against the one before or against the working file, view its commit.
+- History view in Source Control with the current branch's commits; click one to view its message and diff.
+- Branches, Timeline and History stay hidden with a CLI older than the next pyn release (no `branch --json` or `log --json`).
