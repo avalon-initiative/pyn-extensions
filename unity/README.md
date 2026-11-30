@@ -2,7 +2,7 @@
 
 Lock, status and submit from inside the editor. `Runtime/` stays empty unless a runtime piece is ever needed; the work is in `Editor/`.
 
-Status: not started. Tracked in avalon-initiative/pyn#1216.
+Status: not started. Tracked in #5.
 
 - Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
 - Release tag: `unity-v<version>`.

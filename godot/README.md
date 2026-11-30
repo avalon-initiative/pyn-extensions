@@ -2,7 +2,7 @@
 
 Lock and unlock from the FileSystem dock, with lock state on every exclusive file. The add-on lives in `addons/pyn/`, the path Godot loads plugins from.
 
-Status: not started. Tracked in avalon-initiative/pyn#980.
+Status: not started. Tracked in #4.
 
 - Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
 - Release tag: `godot-v<version>`.

@@ -2,7 +2,7 @@
 
 Lock, unlock and status for exclusive paths from the explorer context menu and the source control view.
 
-Status: not started. Tracked in avalon-initiative/pyn#979.
+Status: not started. Tracked in #3.
 
 - Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
 - Release tag: `vscode-v<version>`.

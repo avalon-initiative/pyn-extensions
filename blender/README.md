@@ -2,7 +2,7 @@
 
 Lock state of the open `.blend` file and its linked libraries, take and release locks, and submit without a terminal.
 
-Status: not started. Tracked in avalon-initiative/pyn#1637.
+Status: not started. Tracked in #7.
 
 - Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
 - Release tag: `blender-v<version>`.

@@ -2,7 +2,7 @@
 
 Lock, status and submit from inside the editor.
 
-Status: not started. Tracked in avalon-initiative/pyn#1217.
+Status: not started. Tracked in #6.
 
 - Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
 - Release tag: `unreal-v<version>`.
