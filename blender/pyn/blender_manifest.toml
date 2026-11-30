@@ -1,0 +1,11 @@
+schema_version = "1.0.0"
+
+id = "pyn"
+version = "0.0.0"
+name = "pyn"
+tagline = "Locks and status for pyn repositories"
+maintainer = "avalon-initiative"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:Apache-2.0"]
+website = "https://github.com/avalon-initiative/pyn-extensions"

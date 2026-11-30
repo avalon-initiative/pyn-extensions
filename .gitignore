@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+*.vsix
+.vscode-test/
+.godot/
+unreal/Binaries/
+unreal/Intermediate/
+__pycache__/
+*.pyc
+.DS_Store

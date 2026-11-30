@@ -1,0 +1,14 @@
+{
+  "FileVersion": 3,
+  "Version": 0,
+  "VersionName": "0.0.0",
+  "FriendlyName": "pyn",
+  "Description": "Locks, status and exclusive paths for pyn repositories.",
+  "Category": "Source Control",
+  "CreatedBy": "avalon-initiative",
+  "DocsURL": "https://github.com/avalon-initiative/pyn-extensions/tree/main/unreal",
+  "EnabledByDefault": false,
+  "CanContainContent": false,
+  "Installed": false,
+  "Modules": []
+}

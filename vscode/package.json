@@ -1,0 +1,18 @@
+{
+  "name": "pyn",
+  "displayName": "pyn",
+  "description": "Locks, status and exclusive paths for pyn repositories.",
+  "version": "0.0.0",
+  "private": true,
+  "publisher": "avalon-initiative",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/avalon-initiative/pyn-extensions",
+    "directory": "vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["SCM Providers"]
+}

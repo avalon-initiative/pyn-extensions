@@ -1,0 +1,24 @@
+# pyn-extensions
+
+Editor, engine and content-tool integrations for [pyn](https://github.com/avalon-initiative/pyn): exclusive paths, locks and status
+where people work. Every extension is a client of the pyn CLI and API; the server stays the only authority for locks and policy.
+
+One repository, one release cycle per extension: each directory has its own version, changelog, tags, CI and publish channel, and
+can be maintained and released alone.
+
+| Extension | Directory | Release tag | Channel | Status |
+| --- | --- | --- | --- | --- |
+| VS Code | [`vscode/`](vscode/) | `vscode-v<version>` | VS Code Marketplace, Open VSX | planned (first) |
+| Godot | [`godot/`](godot/) | `godot-v<version>` | Godot Asset Library | planned (first) |
+| Unreal Engine | [`unreal/`](unreal/) | `unreal-v<version>` | Fab | planned |
+| Unity | [`unity/`](unity/) | `unity-v<version>` | Unity package registry | planned |
+| Blender | [`blender/`](blender/) | `blender-v<version>` | Blender Extensions | planned |
+
+- [`shared/`](shared/): specifications, schemas and documentation every extension uses.
+- [`docs/extension-development.md`](docs/extension-development.md): layout, versions, tags and releases.
+- [`docs/integration-guidelines.md`](docs/integration-guidelines.md): how an extension talks to pyn and behaves for users.
+- [`docs/compatibility.md`](docs/compatibility.md): which pyn versions each extension supports.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

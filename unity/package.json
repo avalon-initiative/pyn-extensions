@@ -1,0 +1,12 @@
+{
+  "name": "com.avalon-initiative.pyn",
+  "version": "0.0.0",
+  "displayName": "pyn",
+  "description": "Locks, status and exclusive paths for pyn repositories.",
+  "unity": "2022.3",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "avalon-initiative",
+    "url": "https://github.com/avalon-initiative/pyn-extensions"
+  }
+}
