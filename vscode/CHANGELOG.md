@@ -17,3 +17,5 @@
 - File history in the Timeline: open a revision, diff it against the one before or against the working file, view its commit.
 - History view in Source Control with the current branch's commits; click one to view its message and diff.
 - Branches, Timeline and History stay hidden with a CLI older than the next pyn release (no `branch --json` or `log --json`).
+- Lease renewal: a warning with Renew when a lock you hold is about to expire, Renew on files in Locked by You, and Renew All
+  My Locks in the Locks view and the command palette; hidden with a CLI without `lock --renew`.

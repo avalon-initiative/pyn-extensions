@@ -163,6 +163,8 @@
       { "command": "pyn.openChange", "title": "Open Changes", "category": "pyn", "icon": "$(compare-changes)" },
       { "command": "pyn.lock", "title": "Lock", "category": "pyn", "icon": "$(lock)" },
       { "command": "pyn.unlock", "title": "Unlock", "category": "pyn", "icon": "$(unlock)" },
+      { "command": "pyn.renew", "title": "Renew Lock", "category": "pyn", "icon": "$(watch)" },
+      { "command": "pyn.renewAll", "title": "Renew All My Locks", "category": "pyn", "icon": "$(watch)" },
       { "command": "pyn.queue", "title": "Notify Me When Free", "category": "pyn", "icon": "$(bell)" },
       { "command": "pyn.unqueue", "title": "Stop Waiting", "category": "pyn", "icon": "$(bell-slash)" },
       { "command": "pyn.showOutput", "title": "Show Output", "category": "pyn", "icon": "$(output)" },
@@ -207,6 +209,8 @@
         { "command": "pyn.showLockHolder", "when": "pyn.active" },
         { "command": "pyn.lock", "when": "pyn.active" },
         { "command": "pyn.unlock", "when": "pyn.active" },
+        { "command": "pyn.renew", "when": "pyn.renew" },
+        { "command": "pyn.renewAll", "when": "pyn.renew" },
         { "command": "pyn.checkout", "when": "pyn.history" },
         { "command": "pyn.createBranch", "when": "pyn.history" },
         { "command": "pyn.createBranchFrom", "when": "pyn.history" },
@@ -267,17 +271,20 @@
         { "command": "pyn.openFileInWeb", "group": "3_web@1", "when": "scmProvider == pyn" }
       ],
       "view/title": [
-        { "command": "pyn.refresh", "group": "navigation", "when": "view == pyn.locks || view == pyn.history" },
+        { "command": "pyn.renewAll", "group": "navigation@1", "when": "view == pyn.locks && pyn.renew" },
+        { "command": "pyn.refresh", "group": "navigation@2", "when": "view == pyn.locks || view == pyn.history" },
         { "command": "pyn.checkout", "group": "navigation", "when": "view == pyn.history" }
       ],
       "view/item/context": [
         { "command": "pyn.lock", "group": "inline", "when": "view == pyn.locks && viewItem == lock-free" },
-        { "command": "pyn.unlock", "group": "inline", "when": "view == pyn.locks && viewItem == lock-mine" },
+        { "command": "pyn.renew", "group": "inline@1", "when": "view == pyn.locks && viewItem == lock-mine && pyn.renew" },
+        { "command": "pyn.unlock", "group": "inline@2", "when": "view == pyn.locks && viewItem == lock-mine" },
         { "command": "pyn.queue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other" },
         { "command": "pyn.unqueue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other-waiting" },
         { "command": "pyn.openFile", "group": "1_open@1", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
         { "command": "pyn.openFileInWeb", "group": "1_open@2", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
         { "command": "pyn.showLockHolder", "group": "2_lock@1", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
+        { "command": "pyn.renew", "group": "2_lock@2", "when": "view == pyn.locks && viewItem == lock-mine && pyn.renew" },
         { "command": "pyn.viewCommit", "group": "1_open@1", "when": "view == pyn.history && viewItem == pyn:commit" },
         { "command": "pyn.copyCommitId", "group": "2_copy@1", "when": "view == pyn.history && viewItem == pyn:commit" }
       ],

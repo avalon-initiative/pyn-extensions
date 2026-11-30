@@ -10,7 +10,7 @@ import { Resource, Repository } from './repository';
 import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
 import { BranchDoc, branchName, branchNameError, branchPicks, shortId } from './history';
-import { hasConflictMarkers, lockHolderText, pushHistory, webUrl } from './model';
+import { hasConflictMarkers, lockHolderText, pushHistory, renewText, webUrl } from './model';
 
 let repos: Repository[] = [];
 
@@ -81,6 +81,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     }
     await vscode.commands.executeCommand('setContext', 'pyn.active', repos.length > 0);
     await vscode.commands.executeCommand('setContext', 'pyn.history', repos.some((r) => r.history));
+    await vscode.commands.executeCommand('setContext', 'pyn.renew', repos.some((r) => r.renew));
     decorations.refresh();
     locksView.refresh();
     historyView.refresh();
@@ -151,6 +152,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         return;
       }
       throw e;
+    }
+  };
+
+  const localTime = (iso: string) => new Date(iso).toLocaleString();
+
+  const renew = async (arg?: unknown) => {
+    const t = target(arg);
+    if (!t?.repo.renew) return;
+    try {
+      const doc = await withProgress('Renewing Lock', () => t.repo.renewLocks([t.rel]));
+      vscode.window.setStatusBarMessage(`$(watch) ${renewText(doc, localTime)}`, 5000);
+    } catch (e) {
+      if (e instanceof PynError && e.code === 'lease_limit_reached') {
+        void vscode.window.showWarningMessage(
+          `${t.rel} is held as long as the policy allows: commit or unlock it before the lease ends.`,
+        );
+        return;
+      }
+      throw e;
+    }
+  };
+
+  const renewAll = async (arg?: unknown) => {
+    const list = arg instanceof Repository ? [arg] : repos.filter((r) => r.renew);
+    for (const repo of list) {
+      const doc = await withProgress('Renewing Locks', () => repo.renewLocks());
+      const text = (list.length > 1 ? `${repo.name}: ` : '') + renewText(doc, localTime);
+      if (doc.at_limit.length) void vscode.window.showWarningMessage(text);
+      else void vscode.window.showInformationMessage(text);
     }
   };
 
@@ -490,6 +520,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await t.repo.unlock(t.rel);
       vscode.window.setStatusBarMessage(`$(unlock) Unlocked ${t.rel}`, 5000);
     })),
+    vscode.commands.registerCommand('pyn.renew', guard(renew)),
+    vscode.commands.registerCommand('pyn.renewAll', guard(renewAll)),
     vscode.commands.registerCommand('pyn.queue', guard(async (arg?: unknown) => {
       const t = target(arg);
       if (!t) return;
