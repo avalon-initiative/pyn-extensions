@@ -12,6 +12,7 @@ import {
   PathState,
   RenewDoc,
   StatusDoc,
+  amendSupported,
   changesOf,
   expiringOf,
   expiringText,
@@ -99,6 +100,8 @@ export class Repository implements vscode.Disposable {
   renew = false;
   // False when the CLI predates `get --commit`: unpublished Timeline entries cannot be opened.
   local = false;
+  // False when the CLI refuses `commit --amend` on a pyn server workspace.
+  amend = false;
   branches?: BranchDoc;
   historyKey = '';
   readonly waiting = new Set<string>();
@@ -192,11 +195,12 @@ export class Repository implements vscode.Disposable {
     const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
     this.me = who.user;
     this.repoName = who.repo ?? '';
-    [this.history, this.renew, this.resolve, this.local] = await Promise.all([
+    [this.history, this.renew, this.resolve, this.local, this.amend] = await Promise.all([
       this.supportsHistory(),
       this.supportsFlag('lock', '--renew'),
       this.supportsFlag('lock', '--keep-mine'),
       this.supportsFlag('get', '--commit', 'HEAD'),
+      this.supportsAmend(),
     ]);
     await this.refresh();
     this.watchLocks();
@@ -216,6 +220,16 @@ export class Repository implements vscode.Disposable {
     try {
       const r = await this.cli.run(this.root, [...args, '--help']);
       return r.code !== 129;
+    } catch {
+      return false;
+    }
+  }
+
+  // A path makes `commit --amend` a usage error before it touches the workspace.
+  private async supportsAmend(): Promise<boolean> {
+    try {
+      const r = await this.cli.run(this.root, ['commit', '--amend', '--no-edit', '--', '.pyn/local_only/amend-probe']);
+      return amendSupported(r.code, r.stderr);
     } catch {
       return false;
     }

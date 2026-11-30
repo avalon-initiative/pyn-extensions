@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
+  amendArgs,
+  amendSupported,
   canRenew,
   changesOf,
   expiringOf,
@@ -222,4 +224,20 @@ test('expiring and renew texts', () => {
     'Renewed 2 locks. Held as long as the policy allows, commit or unlock: c.',
   );
   assert.equal(renewText({ renewed: [], at_limit: [] }, when), 'You hold no locks to renew.');
+});
+
+test('amend takes the box message or keeps the tip message', () => {
+  assert.deepEqual(amendArgs('  Fix the title \n'), ['commit', '--amend', '-m', 'Fix the title']);
+  assert.deepEqual(amendArgs('   '), ['commit', '--amend', '--no-edit']);
+});
+
+test('amend is supported unless the probe is refused for a pyn server or the flag is unknown', () => {
+  const usage = 'error: `pyn commit --amend` replaces the unpublished local tip with what is staged; it takes no paths';
+  assert.equal(amendSupported(129, usage), true);
+  assert.equal(
+    amendSupported(129, 'error: `pyn commit --amend` applies to a git repository, not a pyn server: commits there are immutable'),
+    false,
+  );
+  assert.equal(amendSupported(129, "error: unexpected argument '--amend' found"), false);
+  assert.equal(amendSupported(128, 'fatal: not in a pyn workspace'), false);
 });

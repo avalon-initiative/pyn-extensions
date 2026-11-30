@@ -11,6 +11,7 @@ import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
 import { BranchDoc, branchName, branchNameError, branchPicks, refLabel, shortId } from './history';
 import {
+  amendArgs,
   hasConflictMarkers,
   lockHolderText,
   needsResolvePaths,
@@ -91,6 +92,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await vscode.commands.executeCommand('setContext', 'pyn.history', repos.some((r) => r.history));
     await vscode.commands.executeCommand('setContext', 'pyn.resolve', repos.some((r) => r.resolve));
     await vscode.commands.executeCommand('setContext', 'pyn.renew', repos.some((r) => r.renew));
+    await vscode.commands.executeCommand('setContext', 'pyn.amend', repos.some((r) => r.amend));
     decorations.refresh();
     locksView.refresh();
     historyView.refresh();
@@ -327,6 +329,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     if (vscode.workspace.getConfiguration('pyn').get<boolean>('pushAfterCommit', false)) await push(repo);
   };
 
+  // The CLI refuses a published tip, an empty branch and a merge or rebase in progress (exit 128) with its own message.
+  const amend = async (arg?: unknown) => {
+    const repo = repoFor(arg);
+    if (!repo?.amend) return;
+    const msg = repo.scm.inputBox.value.trim();
+    if (!(await runRefusable(repo, 'Amending Commit', amendArgs(msg)))) return;
+    if (msg) await remember(repo, msg);
+    repo.scm.inputBox.value = '';
+    await repo.refresh();
+  };
+
   const push = async (arg?: unknown) => {
     const repo = repoFor(arg);
     if (!repo) return;
@@ -510,6 +523,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await vscode.commands.executeCommand('vscode.diff', uri, item.repo.uriOf(item.rel), title);
     })),
     vscode.commands.registerCommand('pyn.commit', guard(commit)),
+    vscode.commands.registerCommand('pyn.commitAmend', guard(amend)),
     vscode.commands.registerCommand('pyn.push', guard(push)),
     vscode.commands.registerCommand('pyn.update', guard(update)),
     vscode.commands.registerCommand('pyn.sync', guard(async (arg?: unknown) => {

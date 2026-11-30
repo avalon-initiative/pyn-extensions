@@ -151,6 +151,7 @@
     "commands": [
       { "command": "pyn.refresh", "title": "Refresh", "category": "pyn", "icon": "$(refresh)" },
       { "command": "pyn.commit", "title": "Commit", "category": "pyn", "icon": "$(check)" },
+      { "command": "pyn.commitAmend", "title": "Commit (Amend)", "category": "pyn" },
       { "command": "pyn.push", "title": "Push", "category": "pyn", "icon": "$(cloud-upload)" },
       { "command": "pyn.update", "title": "Update", "category": "pyn", "icon": "$(cloud-download)" },
       { "command": "pyn.sync", "title": "Sync", "category": "pyn", "icon": "$(sync)" },
@@ -205,6 +206,7 @@
         { "command": "pyn.acceptIncoming", "when": "false" },
         { "command": "pyn.acceptAllCurrent", "when": "pyn.active" },
         { "command": "pyn.acceptAllIncoming", "when": "pyn.active" },
+        { "command": "pyn.commitAmend", "when": "pyn.amend" },
         { "command": "pyn.undoCommit", "when": "pyn.active" },
         { "command": "pyn.pickCommitMessage", "when": "pyn.active" },
         { "command": "pyn.openFileInWeb", "when": "pyn.active" },
@@ -241,6 +243,7 @@
       ],
       "pyn.commitMenu": [
         { "command": "pyn.commit", "group": "1_commit@1" },
+        { "command": "pyn.commitAmend", "group": "1_commit@2", "when": "pyn.amend" },
         { "command": "pyn.undoCommit", "group": "3_undo@1" },
         { "command": "pyn.pickCommitMessage", "group": "4_message@1" }
       ],

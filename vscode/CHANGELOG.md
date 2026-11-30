@@ -22,5 +22,8 @@
 - Files edited on an older revision: locking one offers Keep Mine, Take Theirs (revealing the set-aside copy) or Later; such
   files show "needs resolve" in Source Control, the explorer, the Locks view and the status bar, and a commit or push refused
   for them offers the same actions. Hidden with a CLI without `lock --keep-mine`.
+- Commit (Amend) in the Commit menu: replaces the newest unpublished commit with the staged changes and the message box's
+  message (an empty box keeps the commit's message); the CLI's refusal is shown for a published commit or a merge or rebase
+  in progress. Hidden with a CLI that does not amend on a pyn server.
 - Unpublished local commits open in the Timeline (Open File at Revision, Compare with Working File and the diff against the
   version before) with `get --commit`; they stay unopenable with a CLI without it. View Commit shows them in the History view.

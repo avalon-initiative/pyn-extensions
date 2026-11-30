@@ -301,3 +301,15 @@ export function lockHolderText(state: PathState, when: (iso: string) => string):
       return `${state.path} is locked by ${state.owner}${since}.${lease}`;
   }
 }
+
+// An empty message keeps the tip's (`--no-edit`); either form keeps the CLI from opening an editor.
+export function amendArgs(message: string): string[] {
+  const m = message.trim();
+  return ['commit', '--amend', ...(m ? ['-m', m] : ['--no-edit'])];
+}
+
+// `commit --amend` with a path is a usage error either way (exit 129); a CLI without amend on a pyn server says the
+// flag applies to a git repository, one predating the flag rejects it as an unexpected argument.
+export function amendSupported(code: number, stderr: string): boolean {
+  return code === 129 && !/applies to a git repository|unexpected argument/.test(stderr);
+}

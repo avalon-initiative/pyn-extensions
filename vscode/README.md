@@ -29,10 +29,13 @@ Status: development builds only (run from source). Tracked in #3.
   is on its context menu. Backed by `pyn log --json`.
 - **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs the workspace's
   revision against the server's.
-- **Commit menu** (Source Control `...`): Commit, Undo Last Commit and Use Previous Commit Message. Undo works on unpublished
-  local commits only (published history is immutable): it drops the commit with `pyn reset --soft HEAD~1`, keeps its changes
-  staged and puts its message back in the box. An empty message box asks for a message. Up and Down in the box walk earlier
-  messages.
+- **Commit menu** (Source Control `...`): Commit, Commit (Amend), Undo Last Commit and Use Previous Commit Message. Amend and
+  Undo work on unpublished local commits only (published history is immutable). Commit (Amend) replaces the newest local
+  commit with one that also holds the staged changes, using the box's message, or the commit's own when the box is empty
+  (`pyn commit --amend -m <message>`, `pyn commit --amend --no-edit`); when the CLI refuses (the newest commit is published,
+  there is no commit, or a merge or rebase is in progress) its message is shown. It is hidden with a CLI that does not amend
+  on a pyn server. Undo drops the commit with `pyn reset --soft HEAD~1`, keeps its changes staged and puts its message back
+  in the box. An empty message box asks for a message when committing. Up and Down in the box walk earlier messages.
 - **Merge conflicts**: Accept Current and Accept Incoming on each file in Merge Changes (Accept All on the group), backed by
   `pyn checkout --ours|--theirs`; staging a file marks it resolved, after a confirmation if it still has conflict markers.
 - **Web app links**: Open File in Web App (explorer, editor tab, Source Control and Locks view menus) and Open Repository in
