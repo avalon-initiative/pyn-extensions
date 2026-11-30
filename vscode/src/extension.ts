@@ -5,6 +5,7 @@ import { BASE_SCHEME, BaseContentProvider } from './base';
 import { Cli, PynError } from './cli';
 import { Decorations, describe } from './decorations';
 import { LocksView } from './locksView';
+import { ActiveFileStatus } from './activeFile';
 import { Resource, Repository } from './repository';
 
 let repos: Repository[] = [];
@@ -20,11 +21,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   const cli = new Cli(() => vscode.workspace.getConfiguration('pyn').get<string>('path', 'pyn'), (l) => output.info(l));
   const decorations = new Decorations(() => repos);
   const locksView = new LocksView(() => repos);
+  const activeFile = new ActiveFileStatus(() => repos);
   const prompted = new Set<string>();
 
   context.subscriptions.push(
     output,
     decorations,
+    activeFile,
     locksView,
     vscode.window.registerFileDecorationProvider(decorations),
     vscode.window.registerTreeDataProvider('pyn.locks', locksView),
@@ -50,6 +53,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       repo.onDidChange(() => {
         decorations.refresh();
         locksView.refresh();
+        activeFile.update();
       });
       repos.push(repo);
     }
@@ -297,7 +301,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.showOutput', () => output.show()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void open()),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('pyn.explorer.badges')) decorations.refresh();
+      if (e.affectsConfiguration('pyn.explorer')) decorations.refresh();
       if (e.affectsConfiguration('pyn.refreshInterval')) repos.forEach((r) => r.resetInterval());
     }),
     vscode.window.onDidChangeActiveTextEditor(async (editor) => {

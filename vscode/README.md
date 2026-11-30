@@ -16,8 +16,11 @@ Status: development builds only (run from source). Tracked in #3.
   the workspace has. The status bar shows files behind and commits to publish, and how many locks you hold.
 - **Locks view** (in the Source Control side bar): every exclusive file, grouped as Locked by You, Locked by Others and Up for
   Grabs, with inline Lock, Unlock and Notify Me When Free. Lock changes arrive live from the server.
-- **Explorer badges**: a green merge icon on shared files, a yellow person on exclusive files nobody holds, and a lock (blue
-  for you, red for someone else) on locked files.
+- **Explorer badges**: each state has its own shape and colour: a green merge icon on shared files, a yellow person on
+  exclusive files nobody holds, a blue key on files you hold and a red lock on files someone else holds. Names of locked files
+  are coloured too (a local change's colour wins).
+- **Active file in the status bar**: the open file's mode and lock (Shared, Exclusive, Locked by you, Locked by bob); click it
+  to lock, unlock or be told when it is free.
 - **Lock prompts**: opening an exclusive file nobody holds offers to lock it; pushing a change to an exclusive file you have
   not locked offers to lock it first; Lock and Unlock are on the explorer and editor tab context menus.
 
@@ -57,6 +60,7 @@ need (the `codiconDecoration` proposed API). Without it, set `pyn.explorer.badge
 | --- | --- | --- |
 | `pyn.path` | `pyn` | Path to the pyn CLI. |
 | `pyn.explorer.badges` | `icons` | `icons`, `letters` (no proposed API needed) or `off`. |
+| `pyn.explorer.labelColors` | `locked` | Colour file names by lock state: `locked`, `all` or `none`. |
 | `pyn.refreshInterval` | `60` | Seconds between background refreshes; 0 turns them off. Lock changes arrive live either way. |
 | `pyn.promptToLock` | `true` | Offer to lock an exclusive file nobody holds when you open it. |
 | `pyn.smartCommit` | `false` | Commit all changes when nothing is staged, without asking. |

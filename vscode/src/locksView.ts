@@ -9,7 +9,7 @@ type Node =
   | { kind: 'file'; repo: Repository; state: PathState };
 
 const GROUPS = {
-  mine: { label: 'Locked by You', icon: 'lock', color: 'pyn.lockedByYouForeground' },
+  mine: { label: 'Locked by You', icon: 'key', color: 'pyn.lockedByYouForeground' },
   others: { label: 'Locked by Others', icon: 'lock', color: 'pyn.lockedByOthersForeground' },
   free: { label: 'Up for Grabs', icon: 'person', color: 'pyn.exclusiveForeground' },
 } as const;

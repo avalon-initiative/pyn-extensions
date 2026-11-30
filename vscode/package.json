@@ -48,6 +48,21 @@
           ],
           "description": "How the explorer marks each file's mode and lock."
         },
+        "pyn.explorer.labelColors": {
+          "type": "string",
+          "enum": [
+            "locked",
+            "all",
+            "none"
+          ],
+          "default": "locked",
+          "enumDescriptions": [
+            "Colour the names of locked files (yours and others').",
+            "Also colour shared and free exclusive files.",
+            "Leave names to the change colours only."
+          ],
+          "description": "Colour file names in the explorer by lock state. A local change's colour always wins."
+        },
         "pyn.refreshInterval": {
           "type": "number",
           "default": 60,
