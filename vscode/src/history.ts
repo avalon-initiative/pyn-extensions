@@ -82,19 +82,32 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   return 'now';
 }
 
+// A file's content by published revision (`get --rev`) or by commit (`get --commit`, for unpublished commits).
+export type FileRef = { revision: number } | { commit: string };
+
 export interface FileRevision {
   entry: LogEntry;
-  // Revision whose content this entry shows; undefined for a deletion or an unpublished commit.
-  revision?: number;
-  // Revision before it, the left side of its diff.
-  previous?: number;
+  // Content this entry shows; undefined for a deletion, or an unpublished commit when the CLI cannot read one.
+  ref?: FileRef;
+  // Content before it, the left side of its diff.
+  previous?: FileRef;
 }
 
-// Unpublished entries have no revision number yet, and the CLI reads file content only by published revision.
-export function fileRevisions(entries: readonly LogEntry[]): FileRevision[] {
-  const readable = (e: LogEntry | undefined) =>
-    e && e.published && !e.deleted && typeof e.revision === 'number' ? e.revision : undefined;
-  return entries.map((entry, i) => ({ entry, revision: readable(entry), previous: readable(entries[i + 1]) }));
+export function fileRevisions(entries: readonly LogEntry[], local = false): FileRevision[] {
+  const readable = (e: LogEntry | undefined): FileRef | undefined => {
+    if (!e || e.deleted) return undefined;
+    if (e.published) return typeof e.revision === 'number' ? { revision: e.revision } : undefined;
+    return local ? { commit: e.commit } : undefined;
+  };
+  return entries.map((entry, i) => ({ entry, ref: readable(entry), previous: readable(entries[i + 1]) }));
+}
+
+export function refLabel(ref: FileRef): string {
+  return 'revision' in ref ? String(ref.revision) : shortId(ref.commit);
+}
+
+export function getArgs(rel: string, ref: FileRef): string[] {
+  return ['get', rel, ...('revision' in ref ? ['--rev', String(ref.revision)] : ['--commit', ref.commit])];
 }
 
 // Changes when the branch, its head, or what is to publish or fetch does.

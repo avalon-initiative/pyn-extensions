@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { baseUri } from './base';
-import { FileRevision, fileRevisions, shortId } from './history';
+import { refUri } from './base';
+import { FileRevision, fileRevisions, refLabel, shortId } from './history';
 import { Repository } from './repository';
 
 export const TIMELINE_ID = 'pyn-history';
@@ -28,7 +28,7 @@ export class RevisionItem implements vscode.TimelineItem {
     this.timestamp = Date.parse(e.at);
     this.id = e.commit;
     this.description = e.author;
-    this.contextValue = rev.revision === undefined ? 'pyn:commit' : 'pyn:commit:readable';
+    this.contextValue = rev.ref === undefined ? 'pyn:commit' : 'pyn:commit:readable';
     const state = !e.published
       ? 'Not pushed yet'
       : e.deleted
@@ -43,20 +43,22 @@ export class RevisionItem implements vscode.TimelineItem {
   }
 
   revisionUri(): vscode.Uri | undefined {
-    return this.rev.revision === undefined ? undefined : baseUri(this.repo.root, this.rel, this.rev.revision);
+    return this.rev.ref === undefined ? undefined : refUri(this.repo.root, this.rel, this.rev.ref);
   }
 
   // Previous revision against this one; a first revision or a deletion opens the side that exists.
   private changesCommand(): vscode.Command | undefined {
     const name = path.posix.basename(this.rel);
-    const left = this.rev.previous === undefined ? undefined : baseUri(this.repo.root, this.rel, this.rev.previous);
+    const { ref, previous } = this.rev;
+    const left = previous === undefined ? undefined : refUri(this.repo.root, this.rel, previous);
     const right = this.revisionUri();
     const short = shortId(this.rev.entry.commit);
-    if (left && right) {
+    if (left && right && previous && ref) {
+      const label = 'revision' in ref ? `${ref.revision}, ${short}` : short;
       return {
         command: 'vscode.diff',
         title: 'Open Changes',
-        arguments: [left, right, `${name} (${this.rev.previous}) ↔ ${name} (${this.rev.revision}, ${short})`],
+        arguments: [left, right, `${name} (${refLabel(previous)}) ↔ ${name} (${label})`],
       };
     }
     if (right) return { command: 'vscode.open', title: 'Open Revision', arguments: [right, {}, `${name} (${short})`] };
@@ -108,7 +110,7 @@ export class PynTimeline implements vscode.TimelineProvider, vscode.Disposable {
     } catch {
       return { items: [] };
     }
-    const items: vscode.TimelineItem[] = fileRevisions(entries).map((rev) => new RevisionItem(repo, rel, rev));
+    const items: vscode.TimelineItem[] = fileRevisions(entries, repo.local).map((rev) => new RevisionItem(repo, rel, rev));
     const working = repo.changes.working.find((c) => c.path === rel);
     const base = working && repo.baseOf(working);
     if (base && working.kind === 'modified') {

@@ -22,3 +22,5 @@
 - Files edited on an older revision: locking one offers Keep Mine, Take Theirs (revealing the set-aside copy) or Later; such
   files show "needs resolve" in Source Control, the explorer, the Locks view and the status bar, and a commit or push refused
   for them offers the same actions. Hidden with a CLI without `lock --keep-mine`.
+- Unpublished local commits open in the Timeline (Open File at Revision, Compare with Working File and the diff against the
+  version before) with `get --commit`; they stay unopenable with a CLI without it. View Commit shows them in the History view.

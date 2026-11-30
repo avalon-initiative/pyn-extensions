@@ -7,7 +7,9 @@ import {
   branchPicks,
   branchTitle,
   fileRevisions,
+  getArgs,
   historyKey,
+  refLabel,
   relativeTime,
   shortId,
 } from '../src/history';
@@ -73,23 +75,49 @@ const entry = (e: Partial<LogEntry>): LogEntry => ({
 });
 
 test('file revisions pair each entry with the one before it', () => {
-  const revs = fileRevisions([
-    entry({ commit: 'local', published: false }),
+  const entries = [
+    entry({ commit: 'local2', published: false }),
+    entry({ commit: 'local1', published: false }),
     entry({ commit: 'c4', revision: 4 }),
     entry({ commit: 'c3', revision: 3, deleted: true }),
     entry({ commit: 'c2', revision: 2 }),
     entry({ commit: 'c1', revision: 1 }),
-  ]);
+  ];
   assert.deepEqual(
-    revs.map((r) => [r.entry.commit, r.revision, r.previous]),
+    fileRevisions(entries).map((r) => [r.entry.commit, r.ref, r.previous]),
     [
-      ['local', undefined, 4],
-      ['c4', 4, undefined],
-      ['c3', undefined, 2],
-      ['c2', 2, 1],
-      ['c1', 1, undefined],
+      ['local2', undefined, undefined],
+      ['local1', undefined, { revision: 4 }],
+      ['c4', { revision: 4 }, undefined],
+      ['c3', undefined, { revision: 2 }],
+      ['c2', { revision: 2 }, { revision: 1 }],
+      ['c1', { revision: 1 }, undefined],
     ],
   );
+  assert.deepEqual(
+    fileRevisions(entries, true)
+      .slice(0, 2)
+      .map((r) => [r.entry.commit, r.ref, r.previous]),
+    [
+      ['local2', { commit: 'local2' }, { commit: 'local1' }],
+      ['local1', { commit: 'local1' }, { revision: 4 }],
+    ],
+  );
+});
+
+test('an unpublished deletion has nothing to read but its previous content', () => {
+  const revs = fileRevisions(
+    [entry({ commit: 'gone', published: false, deleted: true }), entry({ commit: 'local', published: false })],
+    true,
+  );
+  assert.deepEqual([revs[0].ref, revs[0].previous], [undefined, { commit: 'local' }]);
+});
+
+test('a file ref reads by revision or by commit', () => {
+  assert.deepEqual(getArgs('docs/a.md', { revision: 3 }), ['get', 'docs/a.md', '--rev', '3']);
+  assert.deepEqual(getArgs('docs/a.md', { commit: '4174b06770e775a1' }), ['get', 'docs/a.md', '--commit', '4174b06770e775a1']);
+  assert.equal(refLabel({ revision: 3 }), '3');
+  assert.equal(refLabel({ commit: '4174b06770e775a1' }), '4174b067');
 });
 
 test('history key follows branch, head, unpublished and behind', () => {

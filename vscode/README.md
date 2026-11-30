@@ -21,11 +21,12 @@ Status: development builds only (run from source). Tracked in #3.
 - **File history in the Timeline** (Explorer > Timeline, source "pyn History"): each revision of the open file with its
   summary, author and time. Clicking one diffs it against the revision before it; Open File at Revision and Compare with
   Working File are on the item (and its context menu with View Commit and Copy Commit ID). A file with local edits gets an
-  Uncommitted Changes entry on top. Backed by `pyn log --json <path>` and `pyn get <path> --rev <n>`. Unpublished commits are
-  listed but cannot be opened yet: the CLI reads a file only at a published revision. Needs VS Code 1.145 or later.
+  Uncommitted Changes entry on top. Unpublished local commits open the same way, labelled with their short commit id. Backed by
+  `pyn log --json <path>`, `pyn get <path> --rev <n>` and, for unpublished commits, `pyn get <path> --commit <commit>`; with a
+  CLI without `get --commit` they are listed but cannot be opened. Needs VS Code 1.145 or later.
 - **History view** (in the Source Control side bar): the current branch's newest 50 commits with author and relative time,
-  unpublished ones marked. Clicking a commit opens its message and diff (`pyn show <commit>`); Copy Commit ID is on its
-  context menu. Backed by `pyn log --json`.
+  unpublished ones marked. Clicking a commit, published or not, opens its message and diff (`pyn show <commit>`); Copy Commit ID
+  is on its context menu. Backed by `pyn log --json`.
 - **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs the workspace's
   revision against the server's.
 - **Commit menu** (Source Control `...`): Commit, Undo Last Commit and Use Previous Commit Message. Undo works on unpublished

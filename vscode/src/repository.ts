@@ -97,6 +97,8 @@ export class Repository implements vscode.Disposable {
   resolve = false;
   // False when the CLI predates `lock --renew`: Renew stays hidden.
   renew = false;
+  // False when the CLI predates `get --commit`: unpublished Timeline entries cannot be opened.
+  local = false;
   branches?: BranchDoc;
   historyKey = '';
   readonly waiting = new Set<string>();
@@ -190,10 +192,11 @@ export class Repository implements vscode.Disposable {
     const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
     this.me = who.user;
     this.repoName = who.repo ?? '';
-    [this.history, this.renew, this.resolve] = await Promise.all([
+    [this.history, this.renew, this.resolve, this.local] = await Promise.all([
       this.supportsHistory(),
-      this.supportsFlag('--renew'),
-      this.supportsFlag('--keep-mine'),
+      this.supportsFlag('lock', '--renew'),
+      this.supportsFlag('lock', '--keep-mine'),
+      this.supportsFlag('get', '--commit', 'HEAD'),
     ]);
     await this.refresh();
     this.watchLocks();
@@ -209,9 +212,9 @@ export class Repository implements vscode.Disposable {
   }
 
   // A flag the CLI lacks is a usage error (exit 129); `--help` after it keeps the probe free of side effects.
-  async supportsFlag(flag: string): Promise<boolean> {
+  async supportsFlag(...args: string[]): Promise<boolean> {
     try {
-      const r = await this.cli.run(this.root, ['lock', flag, '--help']);
+      const r = await this.cli.run(this.root, [...args, '--help']);
       return r.code !== 129;
     } catch {
       return false;
