@@ -21,3 +21,19 @@ export class BaseContentProvider implements vscode.TextDocumentContentProvider {
     return r.code === 0 ? r.stdout : '';
   }
 }
+
+export const COMMIT_SCHEME = 'pyn-commit';
+
+export function commitUri(root: string, commit: string, short: string): vscode.Uri {
+  return vscode.Uri.from({ scheme: COMMIT_SCHEME, path: `/Commit ${short}`, query: JSON.stringify({ root, commit }) });
+}
+
+// A commit's message and diff, as `pyn show` prints it.
+export class CommitContentProvider implements vscode.TextDocumentContentProvider {
+  constructor(private readonly cli: Cli) {}
+
+  provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+    const { root, commit } = JSON.parse(uri.query) as { root: string; commit: string };
+    return this.cli.exec(root, ['show', commit]);
+  }
+}

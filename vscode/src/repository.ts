@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { ChildProcess } from 'node:child_process';
 import * as vscode from 'vscode';
-import { Cli } from './cli';
+import { Cli, PynError } from './cli';
 import {
   Change,
   ChangeKind,
@@ -16,6 +16,7 @@ import {
   pathStates,
 } from './model';
 import { baseUri } from './base';
+import { BranchDoc, LogEntry, branchTitle, historyKey } from './history';
 
 const LETTERS: Record<ChangeKind, string> = {
   modified: 'M',
@@ -73,12 +74,18 @@ export class Repository implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
+  private readonly historyChanged = new vscode.EventEmitter<void>();
+  readonly onDidChangeHistory = this.historyChanged.event;
 
   me = '';
   repoName = '';
   status: StatusDoc = { files: [], counts: {}, unpublished_commits: 0 };
   changes: Changes = { staged: [], working: [], merge: [], incoming: [] };
   states = new Map<string, PathState>();
+  // False when the CLI predates `branch --json` and `log --json`: branches, Timeline and history stay hidden.
+  history = false;
+  branches?: BranchDoc;
+  historyKey = '';
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
   private refreshing?: Promise<void>;
@@ -105,7 +112,15 @@ export class Repository implements vscode.Disposable {
     this.mergeGroup.hideWhenEmpty = true;
     this.stagedGroup.hideWhenEmpty = true;
     this.incomingGroup.hideWhenEmpty = true;
-    this.disposables.push(this.scm, this.mergeGroup, this.stagedGroup, this.workingGroup, this.incomingGroup, this.changed);
+    this.disposables.push(
+      this.scm,
+      this.mergeGroup,
+      this.stagedGroup,
+      this.workingGroup,
+      this.incomingGroup,
+      this.changed,
+      this.historyChanged,
+    );
 
     const fsWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**'));
     const onFs = (uri: vscode.Uri) => {
@@ -162,8 +177,18 @@ export class Repository implements vscode.Disposable {
     const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
     this.me = who.user;
     this.repoName = who.repo ?? '';
+    this.history = await this.supportsHistory();
     await this.refresh();
     this.watchLocks();
+  }
+
+  private async supportsHistory(): Promise<boolean> {
+    try {
+      this.branches = await this.cli.json<BranchDoc>(this.root, ['branch']);
+      return true;
+    } catch (e) {
+      return !(e instanceof PynError && e.exit === 129);
+    }
   }
 
   private watchLocks(): void {
@@ -212,11 +237,13 @@ export class Repository implements vscode.Disposable {
   }
 
   private async doRefresh(): Promise<void> {
-    const [status, files] = await Promise.all([
+    const [status, files, branches] = await Promise.all([
       this.cli.json<StatusDoc>(this.root, ['status']),
       this.cli.json<{ files: FileEntry[] }>(this.root, ['files']),
+      this.history ? this.cli.json<BranchDoc>(this.root, ['branch']).catch(() => this.branches) : undefined,
     ]);
     this.status = status;
+    this.branches = branches;
     this.changes = changesOf(status, files.files);
     this.states = pathStates(files.files, status, this.me);
     const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
@@ -227,13 +254,29 @@ export class Repository implements vscode.Disposable {
     this.scm.count = this.changes.merge.length + this.changes.staged.length + this.changes.working.length;
     this.updateStatusBar();
     this.changed.fire();
+    const key = historyKey(branches, status.unpublished_commits ?? 0, status.counts.behind ?? 0);
+    if (key !== this.historyKey) {
+      this.historyKey = key;
+      this.historyChanged.fire();
+    }
   }
 
   private updateStatusBar(): void {
     const behind = this.status.counts.behind ?? 0;
     const ahead = this.status.unpublished_commits ?? 0;
     const held = [...this.states.values()].filter((s) => s.lock === 'mine').length;
+    const branch = this.history ? this.status.branch : undefined;
     this.scm.statusBarCommands = [
+      ...(branch === undefined
+        ? []
+        : [
+            {
+              command: 'pyn.checkout',
+              title: `$(${branch === null ? 'git-commit' : 'git-branch'}) ${branchTitle(branch, this.changes)}`,
+              tooltip: `pyn: ${branch ?? 'detached HEAD'}, Checkout Branch...`,
+              arguments: [this],
+            },
+          ]),
       {
         command: 'pyn.sync',
         title: `$(sync) ${behind}↓ ${ahead}↑`,
@@ -261,6 +304,17 @@ export class Repository implements vscode.Disposable {
     this.waiting.delete(rel);
     await this.refresh();
     return doc.lock;
+  }
+
+  async log(rel?: string): Promise<LogEntry[]> {
+    const doc = await this.cli.json<{ entries: LogEntry[] }>(this.root, ['log', ...(rel === undefined ? [] : ['--', rel])]);
+    return doc.entries;
+  }
+
+  async switchTo(name: string, create = false, start?: string): Promise<void> {
+    const args = create ? ['switch', '-c', name, ...(start ? [start] : [])] : ['switch', name];
+    await this.cli.exec(this.root, args);
+    await this.refresh();
   }
 
   async server(): Promise<string> {

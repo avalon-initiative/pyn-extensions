@@ -12,6 +12,7 @@ export class PynError extends Error {
     message: string,
     readonly code: string,
     readonly detail?: CliError,
+    readonly exit?: number,
   ) {
     super(message);
   }
@@ -54,10 +55,12 @@ export class Cli {
     try {
       parsed = parseDoc<T>(r.stdout);
     } catch {
-      throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} returned no JSON`, 'error');
+      throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} returned no JSON`, 'error', undefined, r.code);
     }
-    if (parsed.error) throw new PynError(parsed.error.message, parsed.error.code, parsed.error);
-    if (r.code !== 0 || !parsed.doc) throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} failed`, 'error');
+    if (parsed.error) throw new PynError(parsed.error.message, parsed.error.code, parsed.error, r.code);
+    if (r.code !== 0 || !parsed.doc) {
+      throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} failed`, 'error', undefined, r.code);
+    }
     return parsed.doc;
   }
 
