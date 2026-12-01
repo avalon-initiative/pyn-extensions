@@ -5,6 +5,7 @@ import {
   amendSupported,
   canRenew,
   changesOf,
+  cliVersionProblem,
   expiringOf,
   expiringText,
   renewText,
@@ -240,4 +241,13 @@ test('amend is supported unless the probe is refused for a pyn server or the fla
   );
   assert.equal(amendSupported(129, "error: unexpected argument '--amend' found"), false);
   assert.equal(amendSupported(128, 'fatal: not in a pyn workspace'), false);
+});
+
+test('the CLI must be newer than the last release without branch and log JSON', () => {
+  assert.equal(cliVersionProblem('pyn 0.3.2\n'), undefined);
+  assert.equal(cliVersionProblem('pyn 0.4.0-alpha'), undefined);
+  assert.equal(cliVersionProblem('pyn 1.0.0'), undefined);
+  assert.match(cliVersionProblem('pyn 0.3.1\n') ?? '', /newer than 0\.3\.1 \(found 0\.3\.1\)/);
+  assert.match(cliVersionProblem('pyn 0.2.10') ?? '', /found 0\.2\.10/);
+  assert.match(cliVersionProblem('') ?? '', /could not read the version/);
 });

@@ -2,10 +2,18 @@
   "name": "pyn",
   "displayName": "pyn",
   "description": "Source control, locks and exclusive paths for pyn repositories.",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "publisher": "avalon-initiative",
   "license": "Apache-2.0",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0D1117",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/avalon-initiative/pyn-extensions/tree/main/vscode#readme",
+  "bugs": {
+    "url": "https://github.com/avalon-initiative/pyn-extensions/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/avalon-initiative/pyn-extensions",
@@ -17,10 +25,18 @@
   "categories": [
     "SCM Providers"
   ],
-  "main": "./out/src/extension.js",
-  "enabledApiProposals": [
-    "codiconDecoration"
+  "keywords": [
+    "pyn",
+    "version control",
+    "source control",
+    "scm",
+    "lock",
+    "file locking",
+    "exclusive checkout",
+    "binary files",
+    "game development"
   ],
+  "main": "./dist/extension.js",
   "activationEvents": [
     "workspaceContains:.pyn"
   ],
@@ -36,14 +52,12 @@
         "pyn.explorer.badges": {
           "type": "string",
           "enum": [
-            "icons",
             "letters",
             "off"
           ],
-          "default": "icons",
+          "default": "letters",
           "enumDescriptions": [
-            "Icons for shared, exclusive and locked files. Needs the codiconDecoration API (see the README).",
-            "Text symbols, for VS Code started without the proposed API.",
+            "A symbol for shared, exclusive and locked files, after the change letter.",
             "No pyn badges in the explorer."
           ],
           "description": "How the explorer marks each file's mode and lock."
@@ -321,13 +335,20 @@
   },
   "scripts": {
     "compile": "tsc -p .",
-    "watch": "tsc -p . --watch",
+    "bundle": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --dev",
+    "watch": "node scripts/build.mjs --dev --watch",
+    "vscode:prepublish": "npm run bundle",
+    "package": "vsce package --no-dependencies",
     "test": "tsc -p . && node --test out/tests/*.test.js",
     "check": "npm run test"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "ovsx": "^1.4.0",
     "typescript": "^5.6.0"
   }
 }

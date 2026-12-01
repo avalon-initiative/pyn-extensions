@@ -313,3 +313,16 @@ export function amendArgs(message: string): string[] {
 export function amendSupported(code: number, stderr: string): boolean {
   return code === 129 && !/applies to a git repository|unexpected argument/.test(stderr);
 }
+
+// The oldest supported CLI is the first release after this one (`branch --json`, `log --json`).
+export const CLI_NEWER_THAN = '0.3.1';
+
+// Reads `pyn --version` ("pyn 0.3.2"); a pre-release suffix counts as its release.
+export function cliVersionProblem(stdout: string): string | undefined {
+  const found = /\d+\.\d+\.\d+/.exec(stdout)?.[0];
+  const need = `pyn for VS Code needs a pyn CLI newer than ${CLI_NEWER_THAN}`;
+  if (!found) return `${need}, and could not read the version of the one it found. Check pyn.path in settings.`;
+  const [a, b] = [found, CLI_NEWER_THAN].map((v) => v.split('.').map(Number));
+  const newer = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return newer > 0 ? undefined : `${need} (found ${found}). Update the CLI, or set pyn.path to a newer one.`;
+}
