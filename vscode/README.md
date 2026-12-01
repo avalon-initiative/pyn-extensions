@@ -30,7 +30,9 @@ exclusive files and lock state on every file in the explorer.
   Check Out This Version (asking first when the file has local changes) are on the item. Unpublished local commits are listed
   too. Needs VS Code 1.145 or later.
 - **History view** in the Source Control side bar: the current branch's newest 50 commits with author, relative time and
-  short hash, unpublished ones marked. Clicking a commit opens its message and diff; Copy Commit Hash is on its context menu.
+  short hash, unpublished ones marked. Clicking a commit opens its message and diff; Copy Commit Hash and Check Out This
+  Commit are on its context menu. Checking out a commit asks first when the workspace has local changes, and the status bar
+  then shows the commit's short hash; the branch picker switches back.
 
 ### Locks and exclusive files
 

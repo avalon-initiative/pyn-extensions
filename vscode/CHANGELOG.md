@@ -14,7 +14,8 @@ First release.
 - File history in the Timeline (VS Code 1.145 or later): open a revision, diff it against the one before or against the
   working file, view its commit, copy its hash or check it out; unpublished local commits included. Entries are named by
   their short commit hash, with a revision number only for exclusive files.
-- History view in Source Control with the current branch's commits; click one to view its message and diff.
+- History view in Source Control with the current branch's commits; click one to view its message and diff, copy its hash
+  or check it out.
 - Locks view: locked by you, locked by others and up for grabs, with lock, unlock and notify when free.
 - Explorer badges: a symbol per lock state after the change letter (shared, exclusive, locked by you, locked by others),
   and optional name colours by lock state. Development builds also have icon badges, which need a proposed VS Code API.
