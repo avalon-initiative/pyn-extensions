@@ -19,14 +19,17 @@ Status: development builds only (run from source). Tracked in #3.
   Create new branch... and Create new branch from... at the top. Backed by `pyn branch --json`, `pyn switch <branch>` and
   `pyn switch -c <name> [<start>]`.
 - **File history in the Timeline** (Explorer > Timeline, source "pyn History"): each revision of the open file with its
-  summary, author and time. Clicking one diffs it against the revision before it; Open File at Revision and Compare with
-  Working File are on the item (and its context menu with View Commit and Copy Commit ID). A file with local edits gets an
-  Uncommitted Changes entry on top. Unpublished local commits open the same way, labelled with their short commit id. Backed by
+  summary, author and time. Its hover names the commit by its short hash, and the revision number too only for an exclusive
+  file (one whose newest revision is exclusive, as `pyn log` decides; a CLI without the log's `mode` field numbers every file).
+  Clicking one diffs it against the revision before it; Open File at Revision and Compare with Working File are on the item
+  (and its context menu with View Commit, Copy Commit Hash and Check Out This Version, which runs
+  `pyn checkout <commit> -- <path>` and asks first when the file has local changes). A file with local edits gets an
+  Uncommitted Changes entry on top. Unpublished local commits open the same way, labelled with their short hash. Backed by
   `pyn log --json <path>`, `pyn get <path> --rev <n>` and, for unpublished commits, `pyn get <path> --commit <commit>`; with a
   CLI without `get --commit` they are listed but cannot be opened. Needs VS Code 1.145 or later.
 - **History view** (in the Source Control side bar): the current branch's newest 50 commits with author and relative time,
-  unpublished ones marked. Clicking a commit, published or not, opens its message and diff (`pyn show <commit>`); Copy Commit ID
-  is on its context menu. Backed by `pyn log --json`.
+  unpublished ones marked, and the short hash in each hover. Clicking a commit, published or not, opens its message and diff
+  (`pyn show <commit>`); Copy Commit Hash is on its context menu. Backed by `pyn log --json`.
 - **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs the workspace's
   revision against the server's.
 - **Commit menu** (Source Control `...`): Commit, Commit (Amend), Undo Last Commit and Use Previous Commit Message. Amend and
