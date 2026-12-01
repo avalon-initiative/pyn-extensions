@@ -29,7 +29,11 @@ Status: development builds only (run from source). Tracked in #3.
   CLI without `get --commit` they are listed but cannot be opened. Needs VS Code 1.145 or later.
 - **History view** (in the Source Control side bar): the current branch's newest 50 commits with author and relative time,
   unpublished ones marked, and the short hash in each hover. Clicking a commit, published or not, opens its message and diff
-  (`pyn show <commit>`); Copy Commit Hash is on its context menu. Backed by `pyn log --json`.
+  (`pyn show <commit>`); Copy Commit Hash and Check Out This Commit are on its context menu. Check Out This Commit runs
+  `pyn checkout --detach <commit>` (a workspace with the local store; unpublished commits too), asking first when the
+  workspace has local changes: Check Out keeps the ones the commit does not touch and stops if any are in the way, Discard and
+  Check Out adds `--force`. The status bar then shows the commit's short hash; the branch picker switches back. Backed by
+  `pyn log --json`.
 - **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs the workspace's
   revision against the server's.
 - **Commit menu** (Source Control `...`): Commit, Commit (Amend), Undo Last Commit and Use Previous Commit Message. Amend and

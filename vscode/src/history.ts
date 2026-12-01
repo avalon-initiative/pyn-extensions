@@ -31,9 +31,10 @@ export function shortId(id: string | null | undefined): string {
   return (id ?? '').slice(0, 10);
 }
 
-// `main*` working changes, `+` staged, `!` merge conflicts, as the git extension marks them.
-export function branchTitle(current: string | null, changes: Changes): string {
-  const name = current ?? 'detached';
+// `main*` working changes, `+` staged, `!` merge conflicts, as the git extension marks them. A detached HEAD shows its
+// commit's short hash when known.
+export function branchTitle(current: string | null, changes: Changes, detachedAt?: string): string {
+  const name = current ?? (detachedAt ? shortId(detachedAt) : 'detached');
   const marks = (changes.working.length ? '*' : '') + (changes.staged.length ? '+' : '') + (changes.merge.length ? '!' : '');
   return name + marks;
 }
@@ -137,6 +138,11 @@ export function revisionState(entry: LogEntry, numbered: boolean): string {
 
 export function checkoutArgs(rel: string, commit: string): string[] {
   return ['checkout', '--yes', commit, '--', rel];
+}
+
+// `--force` discards local changes the switch would overwrite; without it the CLI stops and changes nothing.
+export function detachArgs(commit: string, force = false): string[] {
+  return ['checkout', '--detach', ...(force ? ['--force'] : []), commit];
 }
 
 export function getArgs(rel: string, ref: FileRef): string[] {

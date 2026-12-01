@@ -2,6 +2,9 @@ import * as vscode from 'vscode';
 import { LogEntry, relativeTime, shortId } from './history';
 import { Repository } from './repository';
 
+const headLabel = (repo: Repository): string | undefined =>
+  repo.branches?.current ?? (repo.status.branch === null ? repo.detachedLabel() : undefined);
+
 export type HistoryNode =
   | { kind: 'repo'; repo: Repository }
   | { kind: 'commit'; repo: Repository; entry: LogEntry }
@@ -32,7 +35,7 @@ export class HistoryView implements vscode.TreeDataProvider<HistoryNode>, vscode
     if (!node) {
       if (this.view) {
         const one = repos.length === 1 ? repos[0] : undefined;
-        this.view.description = one?.branches?.current ?? undefined;
+        this.view.description = one && headLabel(one);
       }
       if (repos.length !== 1) return repos.map((repo) => ({ kind: 'repo', repo }));
       return this.commitsOf(repos[0]);
@@ -51,7 +54,7 @@ export class HistoryView implements vscode.TreeDataProvider<HistoryNode>, vscode
   getTreeItem(node: HistoryNode): vscode.TreeItem {
     if (node.kind === 'repo') {
       const item = new vscode.TreeItem(node.repo.name, vscode.TreeItemCollapsibleState.Expanded);
-      item.description = node.repo.branches?.current ?? undefined;
+      item.description = headLabel(node.repo);
       item.iconPath = new vscode.ThemeIcon('repo');
       return item;
     }
