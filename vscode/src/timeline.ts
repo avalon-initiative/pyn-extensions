@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { refUri } from './base';
-import { FileRevision, fileRevisions, refLabel, shortId } from './history';
+import { FileRevision, fileRevisions, refLabel, revisionState, shortId } from './history';
 import { Repository } from './repository';
 
 export const TIMELINE_ID = 'pyn-history';
@@ -29,15 +29,11 @@ export class RevisionItem implements vscode.TimelineItem {
     this.id = e.commit;
     this.description = e.author;
     this.contextValue = rev.ref === undefined ? 'pyn:commit' : 'pyn:commit:readable';
-    const state = !e.published
-      ? 'Not pushed yet'
-      : e.deleted
-        ? `Deleted in revision ${e.revision}`
-        : `Revision ${e.revision}`;
+    const state = revisionState(e, rev.numbered);
     this.tooltip = new vscode.MarkdownString(undefined, true);
     this.tooltip.appendMarkdown(`$(account) **${e.author}**, ${new Date(e.at).toLocaleString()}\n\n`);
     this.tooltip.appendText(e.summary);
-    this.tooltip.appendMarkdown(`\n\n---\n\n$(git-commit) \`${shortId(e.commit)}\` · ${state}`);
+    this.tooltip.appendMarkdown(`\n\n---\n\n$(git-commit) \`${shortId(e.commit)}\`${state ? ` · ${state}` : ''}`);
     this.resourceUri = this.revisionUri();
     this.command = this.changesCommand();
   }
@@ -49,20 +45,21 @@ export class RevisionItem implements vscode.TimelineItem {
   // Previous revision against this one; a first revision or a deletion opens the side that exists.
   private changesCommand(): vscode.Command | undefined {
     const name = path.posix.basename(this.rel);
-    const { ref, previous } = this.rev;
+    const { ref, previous, entry, numbered, previousCommit } = this.rev;
     const left = previous === undefined ? undefined : refUri(this.repo.root, this.rel, previous);
     const right = this.revisionUri();
-    const short = shortId(this.rev.entry.commit);
+    const short = shortId(entry.commit);
     if (left && right && previous && ref) {
-      const label = 'revision' in ref ? `${ref.revision}, ${short}` : short;
+      const label = numbered && 'revision' in ref ? `${ref.revision}, ${short}` : short;
+      const before = refLabel(previous, previousCommit ?? '', numbered);
       return {
         command: 'vscode.diff',
         title: 'Open Changes',
-        arguments: [left, right, `${name} (${refLabel(previous)}) ↔ ${name} (${label})`],
+        arguments: [left, right, `${name} (${before}) ↔ ${name} (${label})`],
       };
     }
     if (right) return { command: 'vscode.open', title: 'Open Revision', arguments: [right, {}, `${name} (${short})`] };
-    if (left && this.rev.entry.deleted) {
+    if (left && entry.deleted) {
       return { command: 'vscode.open', title: 'Open Revision', arguments: [left, {}, `${name} (Deleted in ${short})`] };
     }
     return undefined;

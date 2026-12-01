@@ -25,10 +25,12 @@ exclusive files and lock state on every file in the explorer.
 - **Branches**: the current branch at the left of the status bar (`main*` with local changes, `+` staged, `!` conflicts).
   Click it for a picker of the workspace's branches, with Create new branch... and Create new branch from... at the top.
 - **File history in the Timeline** (Explorer > Timeline, source "pyn History"): each revision of the open file with its
-  summary, author and time. Clicking one diffs it against the revision before it; Open File at Revision, Compare with Working
-  File, View Commit and Copy Commit ID are on the item. Unpublished local commits are listed too. Needs VS Code 1.145 or later.
-- **History view** in the Source Control side bar: the current branch's newest 50 commits with author and relative time,
-  unpublished ones marked. Clicking a commit opens its message and diff.
+  summary, author and time, named by its short commit hash; exclusive files also show their revision number. Clicking one
+  diffs it against the revision before it; Open File at Revision, Compare with Working File, View Commit, Copy Commit Hash and
+  Check Out This Version (asking first when the file has local changes) are on the item. Unpublished local commits are listed
+  too. Needs VS Code 1.145 or later.
+- **History view** in the Source Control side bar: the current branch's newest 50 commits with author, relative time and
+  short hash, unpublished ones marked. Clicking a commit opens its message and diff; Copy Commit Hash is on its context menu.
 
 ### Locks and exclusive files
 

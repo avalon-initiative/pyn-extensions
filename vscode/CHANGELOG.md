@@ -12,7 +12,8 @@ First release.
 - Merge conflicts: Accept Current, Accept Incoming and their Accept All forms; staging a file with conflict markers asks first.
 - Current branch in the status bar with a checkout picker that also creates branches (from the current branch or another).
 - File history in the Timeline (VS Code 1.145 or later): open a revision, diff it against the one before or against the
-  working file, view its commit; unpublished local commits included.
+  working file, view its commit, copy its hash or check it out; unpublished local commits included. Entries are named by
+  their short commit hash, with a revision number only for exclusive files.
 - History view in Source Control with the current branch's commits; click one to view its message and diff.
 - Locks view: locked by you, locked by others and up for grabs, with lock, unlock and notify when free.
 - Explorer badges: a symbol per lock state after the change letter (shared, exclusive, locked by you, locked by others),

@@ -9,7 +9,7 @@ import { ActiveFileStatus } from './activeFile';
 import { Resource, Repository } from './repository';
 import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
-import { BranchDoc, branchName, branchNameError, branchPicks, refLabel, shortId } from './history';
+import { BranchDoc, branchName, branchNameError, branchPicks, checkoutArgs, refLabel, shortId } from './history';
 import {
   amendArgs,
   cliVersionProblem,
@@ -524,21 +524,38 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await vscode.languages.setTextDocumentLanguage(doc, 'diff');
       await vscode.window.showTextDocument(doc, { preview: true });
     })),
-    vscode.commands.registerCommand('pyn.copyCommitId', guard(async (arg?: unknown) => {
+    vscode.commands.registerCommand('pyn.copyCommitHash', guard(async (arg?: unknown) => {
       const c = commitOf(arg);
       if (c) await vscode.env.clipboard.writeText(c.commit);
+    })),
+    vscode.commands.registerCommand('pyn.checkoutVersion', guard(async (item: RevisionItem) => {
+      if (!(item instanceof RevisionItem) || !item.rev.ref) return;
+      const { repo, rel } = item;
+      const changes = repo.changes;
+      if ([...changes.working, ...changes.staged, ...changes.merge].some((c) => c.path === rel)) {
+        const pick = await vscode.window.showWarningMessage(
+          `${rel} has local changes. Check out the version from ${shortId(item.rev.entry.commit)} and discard them?`,
+          { modal: true },
+          'Discard and Check Out',
+        );
+        if (!pick) return;
+      }
+      await repo.cli.exec(repo.root, checkoutArgs(rel, item.rev.entry.commit));
+      await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.openRevision', guard(async (item: RevisionItem) => {
       const uri = item instanceof RevisionItem ? item.revisionUri() : undefined;
       if (!uri || !item.rev.ref) return;
       const name = path.posix.basename(item.rel);
-      await vscode.commands.executeCommand('vscode.open', uri, {}, `${name} (${refLabel(item.rev.ref)})`);
+      const label = refLabel(item.rev.ref, item.rev.entry.commit, item.rev.numbered);
+      await vscode.commands.executeCommand('vscode.open', uri, {}, `${name} (${label})`);
     })),
     vscode.commands.registerCommand('pyn.compareWithWorking', guard(async (item: RevisionItem) => {
       const uri = item instanceof RevisionItem ? item.revisionUri() : undefined;
       if (!uri || !item.rev.ref) return;
       const name = path.posix.basename(item.rel);
-      const title = `${name} (${refLabel(item.rev.ref)}) ↔ ${name} (Working Tree)`;
+      const label = refLabel(item.rev.ref, item.rev.entry.commit, item.rev.numbered);
+      const title = `${name} (${label}) ↔ ${name} (Working Tree)`;
       await vscode.commands.executeCommand('vscode.diff', uri, item.repo.uriOf(item.rel), title);
     })),
     vscode.commands.registerCommand('pyn.commit', guard(commit)),

@@ -22,10 +22,13 @@ export interface LogEntry {
   revision?: number | null;
   deleted?: boolean;
   restored_from?: number | null;
+  // Absent from older CLIs; null for an unpublished commit or a revision made before modes were recorded.
+  mode?: 'shared' | 'exclusive' | null;
 }
 
+// Ten hex digits, as `pyn log` abbreviates.
 export function shortId(id: string | null | undefined): string {
-  return (id ?? '').slice(0, 8);
+  return (id ?? '').slice(0, 10);
 }
 
 // `main*` working changes, `+` staged, `!` merge conflicts, as the git extension marks them.
@@ -89,8 +92,18 @@ export interface FileRevision {
   entry: LogEntry;
   // Content this entry shows; undefined for a deletion, or an unpublished commit when the CLI cannot read one.
   ref?: FileRef;
-  // Content before it, the left side of its diff.
+  // Content before it, the left side of its diff, and the commit that made it.
   previous?: FileRef;
+  previousCommit?: string;
+  // Whether revision numbers are shown for this path.
+  numbered: boolean;
+}
+
+// Numbered when the newest published revision is exclusive, as `pyn log` decides; a CLI without `mode` numbers every path.
+export function numberedPath(entries: readonly LogEntry[]): boolean {
+  if (entries.every((e) => e.mode === undefined)) return true;
+  const newest = entries.find((e) => e.published && typeof e.revision === 'number');
+  return newest?.mode === 'exclusive';
 }
 
 export function fileRevisions(entries: readonly LogEntry[], local = false): FileRevision[] {
@@ -99,11 +112,31 @@ export function fileRevisions(entries: readonly LogEntry[], local = false): File
     if (e.published) return typeof e.revision === 'number' ? { revision: e.revision } : undefined;
     return local ? { commit: e.commit } : undefined;
   };
-  return entries.map((entry, i) => ({ entry, ref: readable(entry), previous: readable(entries[i + 1]) }));
+  const numbered = numberedPath(entries);
+  return entries.map((entry, i) => ({
+    entry,
+    ref: readable(entry),
+    previous: readable(entries[i + 1]),
+    previousCommit: entries[i + 1]?.commit,
+    numbered,
+  }));
 }
 
-export function refLabel(ref: FileRef): string {
-  return 'revision' in ref ? String(ref.revision) : shortId(ref.commit);
+// A revision number for a numbered path, else the commit's short hash.
+export function refLabel(ref: FileRef, commit: string, numbered: boolean): string {
+  return numbered && 'revision' in ref ? String(ref.revision) : shortId(commit);
+}
+
+// The hover's state after the hash: unpushed, deleted, or the revision number of a numbered path.
+export function revisionState(entry: LogEntry, numbered: boolean): string {
+  if (!entry.published) return 'Not pushed yet';
+  const rev = numbered && typeof entry.revision === 'number' ? entry.revision : undefined;
+  if (entry.deleted) return rev === undefined ? 'Deleted' : `Deleted in revision ${rev}`;
+  return rev === undefined ? '' : `Revision ${rev}`;
+}
+
+export function checkoutArgs(rel: string, commit: string): string[] {
+  return ['checkout', '--yes', commit, '--', rel];
 }
 
 export function getArgs(rel: string, ref: FileRef): string[] {
