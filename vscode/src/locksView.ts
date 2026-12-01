@@ -9,7 +9,7 @@ type Node =
   | { kind: 'file'; repo: Repository; state: PathState };
 
 const GROUPS = {
-  mine: { label: 'Locked by You', icon: 'lock', color: 'pyn.lockedByYouForeground' },
+  mine: { label: 'Locked by You', icon: 'key', color: 'pyn.lockedByYouForeground' },
   others: { label: 'Locked by Others', icon: 'lock', color: 'pyn.lockedByOthersForeground' },
   free: { label: 'Up for Grabs', icon: 'person', color: 'pyn.exclusiveForeground' },
 } as const;
@@ -67,7 +67,8 @@ export class LocksView implements vscode.TreeDataProvider<Node>, vscode.Disposab
     const waiting = repo.waiting.has(state.path);
     const who =
       state.lock === 'other' ? state.owner : state.lock === 'mine' ? 'you' : state.needsLock ? 'needs a lock' : '';
-    item.description = [dir === '.' ? '' : dir, who, waiting ? 'waiting' : ''].filter(Boolean).join(' · ');
+    const resolve = state.needsResolve ? 'needs resolve' : '';
+    item.description = [dir === '.' ? '' : dir, who, resolve, waiting ? 'waiting' : ''].filter(Boolean).join(' · ');
     const meta = state.lock === 'mine' ? GROUPS.mine : state.lock === 'other' ? GROUPS.others : GROUPS.free;
     item.iconPath = new vscode.ThemeIcon(
       waiting ? 'bell' : meta.icon,
@@ -99,6 +100,9 @@ function tooltip(state: PathState, waiting: boolean): vscode.MarkdownString {
   if (state.lock === 'other') md.appendMarkdown(`$(lock) Locked by **${state.owner}**.`);
   if (state.expiresAt) md.appendMarkdown(`\n\nLease ends ${new Date(state.expiresAt).toLocaleString()}.`);
   if (state.needsLock) md.appendMarkdown('\n\nYou changed it locally: lock it before pushing.');
+  if (state.needsResolve) {
+    md.appendMarkdown('\n\n$(warning) Edited on an older revision: keep mine or take theirs before committing.');
+  }
   if (waiting) md.appendMarkdown("\n\n$(bell) You'll be told when it is free.");
   return md;
 }

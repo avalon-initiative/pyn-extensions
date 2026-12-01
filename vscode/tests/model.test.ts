@@ -1,6 +1,27 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { changesOf, lockGroups, parseDoc, parseLockEvent, pathStates, StatusDoc, FileEntry } from '../src/model';
+import {
+  amendArgs,
+  amendSupported,
+  canRenew,
+  changesOf,
+  expiringOf,
+  expiringText,
+  renewText,
+  hasConflictMarkers,
+  lockGroups,
+  lockHolderText,
+  needsResolvePaths,
+  needsResolveText,
+  parseDoc,
+  parseLockEvent,
+  pathStates,
+  pushHistory,
+  webUrl,
+  StatusDoc,
+  FileEntry,
+  LockDoc,
+} from '../src/model';
 
 const status = (files: Partial<StatusDoc['files'][number]>[]): StatusDoc => ({
   files: files.map((f) => ({ path: 'x', mode: 'shared', revision: 1, staged: '-', states: [], lock: null, ...f })),
@@ -14,7 +35,7 @@ test('changes split into staged, working and merge groups', () => {
       { path: 'README.md', staged: 'modified', states: ['modified'] },
       { path: 'docs/new.md', mode: '-', revision: null, states: ['untracked'] },
       { path: 'gone.txt', states: ['deleted_locally'] },
-      { path: 'a.txt', states: ['unmerged', 'modified'] },
+      { path: 'a.txt', states: ['unmerged', 'modified', 'behind'] },
       { path: 'Content/m.umap', mode: 'exclusive', states: ['local_commit', 'needs_lock'] },
       { path: 'behind.txt', states: ['behind'] },
     ]),
@@ -29,6 +50,64 @@ test('changes split into staged, working and merge groups', () => {
     ],
   );
   assert.deepEqual(c.merge.map((x) => x.path), ['a.txt']);
+  assert.deepEqual(c.incoming.map((x) => x.path), ['behind.txt']);
+});
+
+test('incoming changes carry the server revision', () => {
+  const c = changesOf(
+    status([
+      { path: 'a.txt', revision: 1, states: ['behind', 'local_commit'] },
+      { path: 'new.txt', revision: null, states: ['behind'] },
+      { path: 'gone.txt', revision: 2, states: ['behind'] },
+    ]),
+    [
+      { path: 'a.txt', mode: 'shared', revision: 3, lock: null },
+      { path: 'new.txt', mode: 'shared', revision: 1, lock: null },
+    ],
+  );
+  assert.deepEqual(
+    c.incoming.map((x) => [x.path, x.kind, x.revision, x.head]),
+    [
+      ['a.txt', 'modified', 1, 3],
+      ['new.txt', 'added', null, 1],
+      ['gone.txt', 'deleted', 2, null],
+    ],
+  );
+  assert.equal(c.working.length, 0);
+});
+
+test('message history is newest first without duplicates', () => {
+  let h = pushHistory([], 'one');
+  h = pushHistory(h, 'two');
+  h = pushHistory(h, ' one ');
+  h = pushHistory(h, '   ');
+  assert.deepEqual(h, ['one', 'two']);
+  assert.deepEqual(pushHistory(['a', 'b', 'c'], 'd', 3), ['d', 'a', 'b']);
+});
+
+test('conflict markers need all three lines', () => {
+  assert.equal(hasConflictMarkers('a\n<<<<<<< HEAD\nx\n||||||| base\n=======\ny\n>>>>>>> origin/main\n'), true);
+  assert.equal(hasConflictMarkers('a\n=======\nheading underline\n'), false);
+  assert.equal(hasConflictMarkers('<<<<<<< HEAD\nx\n'), false);
+});
+
+test('web urls follow the web app routes', () => {
+  assert.equal(webUrl('https://dev.pynlab.cloud/', 'lv/vscode-demo'), 'https://dev.pynlab.cloud/lv/vscode-demo');
+  assert.equal(
+    webUrl('https://dev.pynlab.cloud', 'lv/vscode-demo', 'docs/my notes#1.md'),
+    'https://dev.pynlab.cloud/lv/vscode-demo/blob/docs/my%20notes%231.md',
+  );
+});
+
+test('lock holder text names the holder and the lease', () => {
+  const when = (iso: string) => iso.slice(0, 10);
+  const base = { path: 'm.umap', mode: 'exclusive' as const, revision: 1, needsLock: false, needsResolve: false };
+  assert.equal(
+    lockHolderText({ ...base, lock: 'other', owner: 'bob', acquiredAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-02T00:00:00Z' }, when),
+    'm.umap is locked by bob since 2026-11-01. The lease ends 2026-11-02.',
+  );
+  assert.equal(lockHolderText({ ...base, lock: 'mine' }, when), 'You hold the lock on m.umap.');
+  assert.equal(lockHolderText({ ...base, lock: 'free' }, when), 'Nobody holds the lock on m.umap.');
 });
 
 test('path states classify shared, free, mine and others', () => {
@@ -77,4 +156,88 @@ test('lock events parse and ignore noise', () => {
   assert.equal(ev?.type, 'lock.released');
   assert.equal(parseLockEvent('not json'), undefined);
   assert.equal(parseLockEvent('{"version":1}'), undefined);
+});
+
+test('needs resolve marks the path and its lock stays mine', () => {
+  const st = status([
+    { path: 'Content/m.umap', mode: 'exclusive', revision: 3, states: ['modified', 'needs_resolve'], lock: { owner: 'me', mine: true } },
+    { path: 'README.md', states: ['modified'] },
+  ]);
+  st.counts.needs_resolve = 1;
+  const s = pathStates([{ path: 'Content/m.umap', mode: 'exclusive', revision: 4, lock: { owner: 'me' } }], st, 'me');
+  assert.equal(s.get('Content/m.umap')?.needsResolve, true);
+  assert.equal(s.get('Content/m.umap')?.lock, 'mine');
+  assert.equal(s.get('README.md')?.needsResolve, false);
+  assert.deepEqual(needsResolvePaths(st), ['Content/m.umap']);
+  assert.deepEqual(changesOf(st).working.map((c) => c.path), ['Content/m.umap', 'README.md']);
+});
+
+test('lock documents carry the side to resolve', () => {
+  const doc = parseDoc<LockDoc>(
+    '{"version":1,"lock":{"path":"m.umap","owner":"me","acquired_at":"a","expires_at":"b"},"needs_resolve":{"base":3,"head":4}}',
+  ).doc;
+  assert.deepEqual(doc?.needs_resolve, { base: 3, head: 4 });
+  assert.equal(
+    needsResolveText('m.umap', doc!.needs_resolve),
+    'm.umap has your changes on revision 3, and the lock was taken at revision 4. ' +
+      'Keep Mine makes them an edit of revision 4; Take Theirs brings in revision 4 and keeps yours as m.umap.mine.',
+  );
+  assert.match(needsResolveText('m.umap'), /^m\.umap has your changes on an older revision .* the server's revision/);
+  const theirs = parseDoc<LockDoc>('{"version":1,"lock":{"path":"m.umap","owner":"me"},"kept":"theirs","set_aside":"m.umap.mine"}').doc;
+  assert.equal(theirs?.kept, 'theirs');
+  assert.equal(theirs?.set_aside, 'm.umap.mine');
+});
+
+test('expiring events carry the lease and its cap', () => {
+  const ev = parseLockEvent(
+    '{"version":1,"type":"lock.expiring","path":"m.umap","holder":"me","expires_at":"2026-11-30T12:00:00Z","renewable_until":"2026-12-01T00:00:00Z","actor":null}',
+  );
+  assert.equal(ev?.expires_at, '2026-11-30T12:00:00Z');
+  assert.equal(ev?.renewable_until, '2026-12-01T00:00:00Z');
+  assert.deepEqual(expiringOf(ev!, 'me'), { path: 'm.umap', expiresAt: '2026-11-30T12:00:00Z', renewable: true });
+  assert.equal(expiringOf(ev!, 'bob'), undefined);
+  assert.equal(expiringOf({ ...ev!, type: 'lock.acquired' }, 'me'), undefined);
+  const bare = parseLockEvent('{"version":1,"type":"lock.expiring","path":"m.umap","holder":"me","expires_at":"2026-11-30T12:00:00Z"}');
+  assert.equal(bare?.renewable_until, null);
+  assert.equal(expiringOf(bare!, 'me')?.renewable, true);
+});
+
+test('renew is offered only before the lease cap', () => {
+  assert.equal(canRenew('2026-11-30T12:00:00Z', null), true);
+  assert.equal(canRenew('2026-11-30T12:00:00Z', '2026-12-01T00:00:00Z'), true);
+  assert.equal(canRenew('2026-11-30T12:00:00Z', '2026-11-30T12:00:00Z'), false);
+  assert.equal(canRenew('2026-11-30T12:00:00Z', '2026-11-30T12:00:00.000Z'), false);
+  assert.equal(canRenew(null, '2026-11-30T12:00:00Z'), true);
+});
+
+test('expiring and renew texts', () => {
+  const when = (iso: string) => iso.slice(11, 16);
+  assert.equal(
+    expiringText({ path: 'm.umap', expiresAt: '2026-11-30T12:00:00Z', renewable: true }, when),
+    'Your lock on m.umap ends 12:00.',
+  );
+  assert.match(expiringText({ path: 'm.umap', expiresAt: null, renewable: false }, when), /ends soon\. It is held as long/);
+  const lock = (path: string) => ({ path, owner: 'me', expires_at: '2026-11-30T20:00:00Z' });
+  assert.equal(renewText({ renewed: [lock('a')], at_limit: [] }, when), 'Renewed a until 20:00.');
+  assert.equal(
+    renewText({ renewed: [lock('a'), lock('b')], at_limit: [lock('c')] }, when),
+    'Renewed 2 locks. Held as long as the policy allows, commit or unlock: c.',
+  );
+  assert.equal(renewText({ renewed: [], at_limit: [] }, when), 'You hold no locks to renew.');
+});
+
+test('amend takes the box message or keeps the tip message', () => {
+  assert.deepEqual(amendArgs('  Fix the title \n'), ['commit', '--amend', '-m', 'Fix the title']);
+  assert.deepEqual(amendArgs('   '), ['commit', '--amend', '--no-edit']);
+});
+
+test('amend is supported unless the probe is refused for a pyn server or the flag is unknown', () => {
+  const usage = 'error: `pyn commit --amend` replaces the unpublished local tip with what is staged; it takes no paths';
+  assert.equal(amendSupported(129, usage), true);
+  assert.equal(
+    amendSupported(129, 'error: `pyn commit --amend` applies to a git repository, not a pyn server: commits there are immutable'),
+    false,
+  );
+  assert.equal(amendSupported(129, "error: unexpected argument '--amend' found"), false);
+  assert.equal(amendSupported(128, 'fatal: not in a pyn workspace'), false);
 });

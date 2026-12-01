@@ -1,0 +1,132 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import {
+  LogEntry,
+  branchName,
+  branchNameError,
+  branchPicks,
+  branchTitle,
+  fileRevisions,
+  getArgs,
+  historyKey,
+  refLabel,
+  relativeTime,
+  shortId,
+} from '../src/history';
+import { Changes } from '../src/model';
+
+const none: Changes = { staged: [], working: [], merge: [], incoming: [] };
+const change = { path: 'a', kind: 'modified' as const, mode: 'shared' as const, revision: 1 };
+
+test('branch title marks working, staged and merge changes', () => {
+  assert.equal(branchTitle('main', none), 'main');
+  assert.equal(branchTitle('main', { ...none, working: [change] }), 'main*');
+  assert.equal(branchTitle('topic', { ...none, working: [change], staged: [change], merge: [change] }), 'topic*+!');
+  assert.equal(branchTitle(null, none), 'detached');
+});
+
+test('branch picks sort by name and describe head, ahead and current', () => {
+  const picks = branchPicks({
+    current: 'main',
+    branches: [
+      { name: 'topic', head: '83f7726a4c99b620' },
+      { name: 'main', head: '18bbca9cd679b53d', ahead: 2 },
+      { name: 'empty', head: null },
+    ],
+  });
+  assert.deepEqual(
+    picks.map((p) => [p.name, p.description, p.current]),
+    [
+      ['empty', '', false],
+      ['main', '18bbca9c · 2↑ · current', true],
+      ['topic', '83f7726a', false],
+    ],
+  );
+});
+
+test('branch names replace whitespace and refuse empty or existing names', () => {
+  assert.equal(branchName('  my new  branch '), 'my-new-branch');
+  assert.equal(branchNameError('', []), 'Please provide a branch name.');
+  assert.equal(branchNameError('main', ['main']), 'Branch "main" already exists.');
+  assert.equal(branchNameError('topic', ['main']), undefined);
+});
+
+test('relative time picks the largest unit', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z');
+  assert.equal(relativeTime('2026-11-30T11:59:30Z', now), 'now');
+  assert.equal(relativeTime('2026-11-30T11:59:00Z', now), '1 minute ago');
+  assert.equal(relativeTime('2026-11-30T09:00:00Z', now), '3 hours ago');
+  assert.equal(relativeTime('2026-11-28T12:00:00Z', now), '2 days ago');
+  assert.equal(relativeTime('2026-11-16T12:00:00Z', now), '2 weeks ago');
+  assert.equal(relativeTime('2025-11-30T12:00:00Z', now), '1 year ago');
+  assert.equal(relativeTime('not a date', now), '');
+});
+
+const entry = (e: Partial<LogEntry>): LogEntry => ({
+  commit: 'c',
+  author: 'lv',
+  at: '2026-11-30T12:00:00Z',
+  summary: 's',
+  published: true,
+  revision: null,
+  deleted: false,
+  restored_from: null,
+  ...e,
+});
+
+test('file revisions pair each entry with the one before it', () => {
+  const entries = [
+    entry({ commit: 'local2', published: false }),
+    entry({ commit: 'local1', published: false }),
+    entry({ commit: 'c4', revision: 4 }),
+    entry({ commit: 'c3', revision: 3, deleted: true }),
+    entry({ commit: 'c2', revision: 2 }),
+    entry({ commit: 'c1', revision: 1 }),
+  ];
+  assert.deepEqual(
+    fileRevisions(entries).map((r) => [r.entry.commit, r.ref, r.previous]),
+    [
+      ['local2', undefined, undefined],
+      ['local1', undefined, { revision: 4 }],
+      ['c4', { revision: 4 }, undefined],
+      ['c3', undefined, { revision: 2 }],
+      ['c2', { revision: 2 }, { revision: 1 }],
+      ['c1', { revision: 1 }, undefined],
+    ],
+  );
+  assert.deepEqual(
+    fileRevisions(entries, true)
+      .slice(0, 2)
+      .map((r) => [r.entry.commit, r.ref, r.previous]),
+    [
+      ['local2', { commit: 'local2' }, { commit: 'local1' }],
+      ['local1', { commit: 'local1' }, { revision: 4 }],
+    ],
+  );
+});
+
+test('an unpublished deletion has nothing to read but its previous content', () => {
+  const revs = fileRevisions(
+    [entry({ commit: 'gone', published: false, deleted: true }), entry({ commit: 'local', published: false })],
+    true,
+  );
+  assert.deepEqual([revs[0].ref, revs[0].previous], [undefined, { commit: 'local' }]);
+});
+
+test('a file ref reads by revision or by commit', () => {
+  assert.deepEqual(getArgs('docs/a.md', { revision: 3 }), ['get', 'docs/a.md', '--rev', '3']);
+  assert.deepEqual(getArgs('docs/a.md', { commit: '4174b06770e775a1' }), ['get', 'docs/a.md', '--commit', '4174b06770e775a1']);
+  assert.equal(refLabel({ revision: 3 }), '3');
+  assert.equal(refLabel({ commit: '4174b06770e775a1' }), '4174b067');
+});
+
+test('history key follows branch, head, unpublished and behind', () => {
+  const doc = { current: 'main', branches: [{ name: 'main', head: 'h1' }] };
+  const k = historyKey(doc, 0, 0);
+  assert.equal(k, historyKey({ ...doc }, 0, 0));
+  assert.notEqual(k, historyKey({ current: 'main', branches: [{ name: 'main', head: 'h2' }] }, 0, 0));
+  assert.notEqual(k, historyKey(doc, 1, 0));
+  assert.notEqual(k, historyKey(doc, 0, 1));
+  assert.notEqual(k, historyKey({ ...doc, current: 'topic' }, 0, 0));
+  assert.equal(shortId('18bbca9cd679b53d'), '18bbca9c');
+});

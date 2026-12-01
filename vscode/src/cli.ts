@@ -12,6 +12,7 @@ export class PynError extends Error {
     message: string,
     readonly code: string,
     readonly detail?: CliError,
+    readonly exit?: number,
   ) {
     super(message);
   }
@@ -54,16 +55,20 @@ export class Cli {
     try {
       parsed = parseDoc<T>(r.stdout);
     } catch {
-      throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} returned no JSON`, 'error');
+      throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} returned no JSON`, 'error', undefined, r.code);
     }
-    if (parsed.error) throw new PynError(parsed.error.message, parsed.error.code, parsed.error);
-    if (r.code !== 0 || !parsed.doc) throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} failed`, 'error');
+    if (parsed.error) throw new PynError(parsed.error.message, parsed.error.code, parsed.error, r.code);
+    if (r.code !== 0 || !parsed.doc) {
+      throw new PynError(firstLine(r.stderr) || `pyn ${args[0]} failed`, 'error', undefined, r.code);
+    }
     return parsed.doc;
   }
 
   async exec(cwd: string, args: string[], input?: string): Promise<string> {
     const r = await this.run(cwd, args, input);
-    if (r.code !== 0) throw new PynError(lastLines(r.stderr) || lastLines(r.stdout) || `pyn ${args[0]} failed`, 'error');
+    if (r.code !== 0) {
+      throw new PynError(lastLines(r.stderr) || lastLines(r.stdout) || `pyn ${args[0]} failed`, 'error', undefined, r.code);
+    }
     return r.stdout;
   }
 

@@ -19,6 +19,8 @@ export interface StatusFile {
 }
 
 export interface StatusDoc {
+  // Absent from CLIs older than `branch --json`; null on a detached HEAD.
+  branch?: string | null;
   files: StatusFile[];
   counts: Record<string, number>;
   unpublished_commits: number;
@@ -38,21 +40,30 @@ export interface Change {
   kind: ChangeKind;
   mode: Mode;
   revision: number | null;
+  head?: number | null;
 }
 
 export interface Changes {
   staged: Change[];
   working: Change[];
   merge: Change[];
+  incoming: Change[];
 }
 
-export function changesOf(status: StatusDoc): Changes {
-  const out: Changes = { staged: [], working: [], merge: [] };
+// `files` is the server listing; an incoming change's `head` is the server's revision of the path.
+export function changesOf(status: StatusDoc, files: FileEntry[] = []): Changes {
+  const out: Changes = { staged: [], working: [], merge: [], incoming: [] };
+  const server = new Map(files.map((f) => [f.path, f]));
   for (const f of status.files) {
     const base = { path: f.path, mode: f.mode, revision: f.revision };
     if (f.states.includes('unmerged')) {
       out.merge.push({ ...base, kind: 'conflict' });
       continue;
+    }
+    if (f.states.includes('behind')) {
+      const head = server.get(f.path)?.revision ?? null;
+      const kind: ChangeKind = f.revision === null ? 'added' : head === null ? 'deleted' : 'modified';
+      out.incoming.push({ ...base, kind, head });
     }
     if (f.staged !== '-') {
       out.staged.push({ ...base, kind: f.staged === 'added' ? 'added' : f.staged });
@@ -78,15 +89,25 @@ export interface PathState {
   mode: Mode;
   lock: LockState;
   owner?: string;
+  acquiredAt?: string;
   expiresAt?: string | null;
   revision: number | null;
   needsLock: boolean;
+  // Edited on an older revision than the head its lock was taken at; commit and push refuse it until one side is kept.
+  needsResolve: boolean;
 }
 
 // Server files merged with local status: status wins for paths it lists (new local files, workspace revisions).
 export function pathStates(files: FileEntry[], status: StatusDoc, me: string): Map<string, PathState> {
   const out = new Map<string, PathState>();
-  const put = (path: string, mode: Mode, lock: LockInfo | null, revision: number | null, needsLock: boolean) => {
+  const put = (
+    path: string,
+    mode: Mode,
+    lock: LockInfo | null,
+    revision: number | null,
+    needsLock: boolean,
+    needsResolve: boolean,
+  ) => {
     if (mode === '-') return;
     const state: LockState =
       mode === 'shared' ? 'shared' : !lock ? 'free' : lock.mine === true || lock.owner === me ? 'mine' : 'other';
@@ -95,17 +116,20 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string): M
       mode,
       lock: state,
       owner: lock?.owner,
+      acquiredAt: lock?.acquired_at,
       expiresAt: lock?.expires_at,
       revision,
       needsLock,
+      needsResolve,
     });
   };
-  for (const f of files) put(f.path, f.mode, f.lock, f.revision, false);
+  for (const f of files) put(f.path, f.mode, f.lock, f.revision, false, false);
   for (const f of status.files) {
     const needsLock = f.states.includes('needs_lock') || f.states.includes('blocked_by_lock');
     const known = out.get(f.path);
     if (f.states.includes('deleted_locally') && !known) continue;
-    put(f.path, f.mode === '-' ? (known?.mode ?? '-') : f.mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock);
+    const mode = f.mode === '-' ? (known?.mode ?? '-') : f.mode;
+    put(f.path, mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock, f.states.includes('needs_resolve'));
   }
   return out;
 }
@@ -150,13 +174,23 @@ export interface LockEvent {
   path: string;
   holder: string | null;
   actor: string | null;
+  expires_at?: string | null;
+  // When the policy's lease cap ends the lock; null or absent when there is no cap.
+  renewable_until?: string | null;
 }
 
 export function parseLockEvent(line: string): LockEvent | undefined {
   try {
     const e = JSON.parse(line) as Partial<LockEvent> & { version?: number };
     if (typeof e.type !== 'string' || typeof e.path !== 'string') return undefined;
-    return { type: e.type, path: e.path, holder: e.holder ?? null, actor: e.actor ?? null };
+    return {
+      type: e.type,
+      path: e.path,
+      holder: e.holder ?? null,
+      actor: e.actor ?? null,
+      expires_at: e.expires_at ?? null,
+      renewable_until: e.renewable_until ?? null,
+    };
   } catch {
     return undefined;
   }
@@ -164,4 +198,118 @@ export function parseLockEvent(line: string): LockEvent | undefined {
 
 export function isRelease(e: LockEvent): boolean {
   return e.type === 'lock.released' || e.type === 'lock.expired' || e.type === 'lock.forced';
+}
+
+export interface Pending {
+  base: number;
+  head: number;
+}
+
+// `lock --json`; `needs_resolve` when the copy was edited on an older revision, `kept` and `set_aside` after a side is kept.
+export interface LockDoc {
+  lock: LockInfo & { path: string };
+  needs_resolve?: Pending;
+  kept?: 'mine' | 'theirs';
+  set_aside?: string;
+}
+
+export function needsResolveText(path: string, p?: Pending): string {
+  const head = p ? `revision ${p.head}` : 'the server\'s revision';
+  const edited = p
+    ? `${path} has your changes on revision ${p.base}, and the lock was taken at revision ${p.head}.`
+    : `${path} has your changes on an older revision than the one its lock was taken at.`;
+  return `${edited} Keep Mine makes them an edit of ${head}; Take Theirs brings in ${head} and keeps yours as ${path}.mine.`;
+}
+
+export function needsResolvePaths(status: StatusDoc): string[] {
+  return status.files.filter((f) => f.states.includes('needs_resolve')).map((f) => f.path);
+}
+
+// A renewal helps only while the lease ends before the policy's cap.
+export function canRenew(expiresAt: string | null | undefined, renewableUntil: string | null | undefined): boolean {
+  if (!renewableUntil || !expiresAt) return true;
+  const cap = Date.parse(renewableUntil);
+  const end = Date.parse(expiresAt);
+  return Number.isNaN(cap) || Number.isNaN(end) || end < cap;
+}
+
+export interface Expiring {
+  path: string;
+  expiresAt: string | null;
+  renewable: boolean;
+}
+
+// A `lock.expiring` event for a lock the signed-in user holds.
+export function expiringOf(e: LockEvent, me: string): Expiring | undefined {
+  if (e.type !== 'lock.expiring' || !me || e.holder !== me) return undefined;
+  const expiresAt = e.expires_at ?? null;
+  return { path: e.path, expiresAt, renewable: canRenew(expiresAt, e.renewable_until) };
+}
+
+export function expiringText(x: Expiring, when: (iso: string) => string): string {
+  const end = x.expiresAt ? `ends ${when(x.expiresAt)}` : 'ends soon';
+  const tail = x.renewable ? '' : ' It is held as long as the policy allows: commit or unlock it before then.';
+  return `Your lock on ${x.path} ${end}.${tail}`;
+}
+
+export interface RenewDoc {
+  renewed: (LockInfo & { path: string })[];
+  at_limit: (LockInfo & { path: string })[];
+}
+
+export function renewText(doc: RenewDoc, when: (iso: string) => string): string {
+  const until = (l: LockInfo & { path: string }) => (l.expires_at ? ` until ${when(l.expires_at)}` : '');
+  const parts: string[] = [];
+  if (doc.renewed.length === 1) parts.push(`Renewed ${doc.renewed[0].path}${until(doc.renewed[0])}.`);
+  else if (doc.renewed.length) parts.push(`Renewed ${doc.renewed.length} locks.`);
+  if (doc.at_limit.length) {
+    const names = doc.at_limit.map((l) => l.path).join(', ');
+    parts.push(`Held as long as the policy allows, commit or unlock: ${names}.`);
+  }
+  return parts.join(' ') || 'You hold no locks to renew.';
+}
+
+// Newest first, without duplicates.
+export function pushHistory(history: readonly string[], message: string, max = 50): string[] {
+  const m = message.trim();
+  if (!m) return [...history];
+  return [m, ...history.filter((h) => h !== m)].slice(0, max);
+}
+
+export function hasConflictMarkers(text: string): boolean {
+  return /^<{7}(?: |$)[\s\S]*^={7}$[\s\S]*^>{7}(?: |$)/m.test(text);
+}
+
+// Web app routes (pyn-web): `/<owner>/<name>` and `/<owner>/<name>/blob/<path>`, on the server's origin.
+export function webUrl(server: string, repo: string, rel?: string): string {
+  const seg = (s: string) => s.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  const base = `${server.trim().replace(/\/+$/, '')}/${seg(repo)}`;
+  return rel ? `${base}/blob/${seg(rel)}` : base;
+}
+
+export function lockHolderText(state: PathState, when: (iso: string) => string): string {
+  const lease = state.expiresAt ? ` The lease ends ${when(state.expiresAt)}.` : '';
+  const since = state.acquiredAt ? ` since ${when(state.acquiredAt)}` : '';
+  switch (state.lock) {
+    case 'shared':
+      return `${state.path} is shared: it merges and needs no lock.`;
+    case 'free':
+      return `Nobody holds the lock on ${state.path}.`;
+    case 'mine':
+      return `You hold the lock on ${state.path}${since}.${lease}`;
+    case 'other':
+      return `${state.path} is locked by ${state.owner}${since}.${lease}`;
+  }
+}
+
+// An empty message keeps the tip's (`--no-edit`); either form keeps the CLI from opening an editor.
+export function amendArgs(message: string): string[] {
+  const m = message.trim();
+  return ['commit', '--amend', ...(m ? ['-m', m] : ['--no-edit'])];
+}
+
+// `commit --amend` with a path is a usage error either way (exit 129); a CLI without amend on a pyn server says the
+// flag applies to a git repository, one predating the flag rejects it as an unexpected argument.
+export function amendSupported(code: number, stderr: string): boolean {
+  return code === 129 && !/applies to a git repository|unexpected argument/.test(stderr);
 }

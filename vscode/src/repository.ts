@@ -1,21 +1,27 @@
 import * as path from 'node:path';
 import { ChildProcess } from 'node:child_process';
 import * as vscode from 'vscode';
-import { Cli } from './cli';
+import { Cli, PynError } from './cli';
 import {
   Change,
   ChangeKind,
   Changes,
+  Expiring,
   FileEntry,
-  LockInfo,
+  LockDoc,
   PathState,
+  RenewDoc,
   StatusDoc,
+  amendSupported,
   changesOf,
+  expiringOf,
+  expiringText,
   isRelease,
   parseLockEvent,
   pathStates,
 } from './model';
 import { baseUri } from './base';
+import { BranchDoc, LogEntry, branchTitle, historyKey } from './history';
 
 const LETTERS: Record<ChangeKind, string> = {
   modified: 'M',
@@ -38,6 +44,7 @@ export class Resource implements vscode.SourceControlResourceState {
     readonly repo: Repository,
     readonly change: Change,
     readonly staged: boolean,
+    readonly incoming = false,
   ) {}
 
   get resourceUri(): vscode.Uri {
@@ -51,15 +58,20 @@ export class Resource implements vscode.SourceControlResourceState {
   get decorations(): vscode.SourceControlResourceDecorations {
     const state = this.repo.stateOf(this.change.path);
     const lock = state?.lock === 'mine' ? ', locked by you' : state?.lock === 'other' ? `, locked by ${state.owner}` : '';
+    const resolve = this.needsResolve ? ', needs resolve: keep mine or take theirs' : '';
     return {
       strikeThrough: this.change.kind === 'deleted',
       faded: false,
-      tooltip: `${TITLES[this.change.kind]}${this.staged ? ' (staged)' : ''}, ${this.change.mode}${lock}`,
+      tooltip: `${TITLES[this.change.kind]}${this.staged ? ' (staged)' : this.incoming ? ' on the server' : ''}, ${this.change.mode}${lock}${resolve}`,
     };
   }
 
+  private get needsResolve(): boolean {
+    return !this.incoming && this.repo.stateOf(this.change.path)?.needsResolve === true;
+  }
+
   get contextValue(): string {
-    return this.change.kind;
+    return this.needsResolve ? `${this.change.kind}:needs_resolve` : this.change.kind;
   }
 }
 
@@ -68,14 +80,30 @@ export class Repository implements vscode.Disposable {
   private readonly stagedGroup: vscode.SourceControlResourceGroup;
   private readonly workingGroup: vscode.SourceControlResourceGroup;
   private readonly mergeGroup: vscode.SourceControlResourceGroup;
+  private readonly incomingGroup: vscode.SourceControlResourceGroup;
   private readonly disposables: vscode.Disposable[] = [];
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
+  private readonly historyChanged = new vscode.EventEmitter<void>();
+  readonly onDidChangeHistory = this.historyChanged.event;
 
   me = '';
+  repoName = '';
   status: StatusDoc = { files: [], counts: {}, unpublished_commits: 0 };
-  changes: Changes = { staged: [], working: [], merge: [] };
+  changes: Changes = { staged: [], working: [], merge: [], incoming: [] };
   states = new Map<string, PathState>();
+  // False when the CLI predates `branch --json` and `log --json`: branches, Timeline and history stay hidden.
+  history = false;
+  // False when the CLI predates `lock --keep-mine` and `--take-theirs`.
+  resolve = false;
+  // False when the CLI predates `lock --renew`: Renew stays hidden.
+  renew = false;
+  // False when the CLI predates `get --commit`: unpublished Timeline entries cannot be opened.
+  local = false;
+  // False when the CLI refuses `commit --amend` on a pyn server workspace.
+  amend = false;
+  branches?: BranchDoc;
+  historyKey = '';
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
   private refreshing?: Promise<void>;
@@ -98,9 +126,19 @@ export class Repository implements vscode.Disposable {
     this.mergeGroup = this.scm.createResourceGroup('merge', 'Merge Changes');
     this.stagedGroup = this.scm.createResourceGroup('staged', 'Staged Changes');
     this.workingGroup = this.scm.createResourceGroup('changes', 'Changes');
+    this.incomingGroup = this.scm.createResourceGroup('incoming', 'Incoming Changes');
     this.mergeGroup.hideWhenEmpty = true;
     this.stagedGroup.hideWhenEmpty = true;
-    this.disposables.push(this.scm, this.mergeGroup, this.stagedGroup, this.workingGroup, this.changed);
+    this.incomingGroup.hideWhenEmpty = true;
+    this.disposables.push(
+      this.scm,
+      this.mergeGroup,
+      this.stagedGroup,
+      this.workingGroup,
+      this.incomingGroup,
+      this.changed,
+      this.historyChanged,
+    );
 
     const fsWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**'));
     const onFs = (uri: vscode.Uri) => {
@@ -148,11 +186,53 @@ export class Repository implements vscode.Disposable {
     return baseUri(this.root, change.path, change.revision);
   }
 
+  headOf(change: Change): vscode.Uri | undefined {
+    if (change.head === null || change.head === undefined) return undefined;
+    return baseUri(this.root, change.path, change.head);
+  }
+
   async start(): Promise<void> {
-    const who = await this.cli.json<{ user: string }>(this.root, ['whoami']);
+    const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
     this.me = who.user;
+    this.repoName = who.repo ?? '';
+    [this.history, this.renew, this.resolve, this.local, this.amend] = await Promise.all([
+      this.supportsHistory(),
+      this.supportsFlag('lock', '--renew'),
+      this.supportsFlag('lock', '--keep-mine'),
+      this.supportsFlag('get', '--commit', 'HEAD'),
+      this.supportsAmend(),
+    ]);
     await this.refresh();
     this.watchLocks();
+  }
+
+  private async supportsHistory(): Promise<boolean> {
+    try {
+      this.branches = await this.cli.json<BranchDoc>(this.root, ['branch']);
+      return true;
+    } catch (e) {
+      return !(e instanceof PynError && e.exit === 129);
+    }
+  }
+
+  // A flag the CLI lacks is a usage error (exit 129); `--help` after it keeps the probe free of side effects.
+  async supportsFlag(...args: string[]): Promise<boolean> {
+    try {
+      const r = await this.cli.run(this.root, [...args, '--help']);
+      return r.code !== 129;
+    } catch {
+      return false;
+    }
+  }
+
+  // A path makes `commit --amend` a usage error before it touches the workspace.
+  private async supportsAmend(): Promise<boolean> {
+    try {
+      const r = await this.cli.run(this.root, ['commit', '--amend', '--no-edit', '--', '.pyn/local_only/amend-probe']);
+      return amendSupported(r.code, r.stderr);
+    } catch {
+      return false;
+    }
   }
 
   private watchLocks(): void {
@@ -161,6 +241,8 @@ export class Repository implements vscode.Disposable {
       const event = parseLockEvent(line);
       if (!event) return;
       if (isRelease(event) && this.waiting.has(event.path)) void this.offerFreed(event.path);
+      const expiring = expiringOf(event, this.me);
+      if (expiring) void this.offerRenew(expiring);
       this.scheduleRefresh(150);
     });
     this.watcher.on('exit', () => {
@@ -175,6 +257,14 @@ export class Repository implements vscode.Disposable {
     const pick = await vscode.window.showInformationMessage(`${rel} is free.`, 'Lock It', 'Open');
     if (pick === 'Lock It') await vscode.commands.executeCommand('pyn.lock', this.uriOf(rel));
     else if (pick === 'Open') await vscode.commands.executeCommand('vscode.open', this.uriOf(rel));
+  }
+
+  private async offerRenew(x: Expiring): Promise<void> {
+    const text = expiringText(x, (iso) => new Date(iso).toLocaleString());
+    const renew = this.renew && x.renewable;
+    const pick = await vscode.window.showWarningMessage(text, ...(renew ? ['Renew'] : []), 'Open');
+    if (pick === 'Renew') await vscode.commands.executeCommand('pyn.renew', this.uriOf(x.path));
+    else if (pick === 'Open') await vscode.commands.executeCommand('vscode.open', this.uriOf(x.path));
   }
 
   scheduleRefresh(delay: number): void {
@@ -201,27 +291,47 @@ export class Repository implements vscode.Disposable {
   }
 
   private async doRefresh(): Promise<void> {
-    const [status, files] = await Promise.all([
+    const [status, files, branches] = await Promise.all([
       this.cli.json<StatusDoc>(this.root, ['status']),
       this.cli.json<{ files: FileEntry[] }>(this.root, ['files']),
+      this.history ? this.cli.json<BranchDoc>(this.root, ['branch']).catch(() => this.branches) : undefined,
     ]);
     this.status = status;
-    this.changes = changesOf(status);
+    this.branches = branches;
+    this.changes = changesOf(status, files.files);
     this.states = pathStates(files.files, status, this.me);
     const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
     this.mergeGroup.resourceStates = toRes(this.changes.merge, false);
     this.stagedGroup.resourceStates = toRes(this.changes.staged, true);
     this.workingGroup.resourceStates = toRes(this.changes.working, false);
+    this.incomingGroup.resourceStates = this.changes.incoming.map((c) => new Resource(this, c, false, true));
     this.scm.count = this.changes.merge.length + this.changes.staged.length + this.changes.working.length;
     this.updateStatusBar();
     this.changed.fire();
+    const key = historyKey(branches, status.unpublished_commits ?? 0, status.counts.behind ?? 0);
+    if (key !== this.historyKey) {
+      this.historyKey = key;
+      this.historyChanged.fire();
+    }
   }
 
   private updateStatusBar(): void {
     const behind = this.status.counts.behind ?? 0;
     const ahead = this.status.unpublished_commits ?? 0;
     const held = [...this.states.values()].filter((s) => s.lock === 'mine').length;
+    const branch = this.history ? this.status.branch : undefined;
+    const resolve = this.status.counts.needs_resolve ?? 0;
     this.scm.statusBarCommands = [
+      ...(branch === undefined
+        ? []
+        : [
+            {
+              command: 'pyn.checkout',
+              title: `$(${branch === null ? 'git-commit' : 'git-branch'}) ${branchTitle(branch, this.changes)}`,
+              tooltip: `pyn: ${branch ?? 'detached HEAD'}, Checkout Branch...`,
+              arguments: [this],
+            },
+          ]),
       {
         command: 'pyn.sync',
         title: `$(sync) ${behind}↓ ${ahead}↑`,
@@ -233,6 +343,16 @@ export class Repository implements vscode.Disposable {
         title: `$(lock) ${held}`,
         tooltip: `pyn: you hold ${held} lock(s) in ${this.name}`,
       },
+      ...(resolve > 0
+        ? [
+            {
+              command: 'pyn.resolve',
+              title: `$(warning) ${resolve}`,
+              tooltip: `pyn: ${resolve} file(s) edited on an older revision. Click to keep mine or take theirs.`,
+              arguments: [this],
+            },
+          ]
+        : []),
     ];
   }
 
@@ -244,11 +364,44 @@ export class Repository implements vscode.Disposable {
     return c ? { letter: LETTERS[c.kind], kind: c.kind } : undefined;
   }
 
-  async lock(rel: string): Promise<LockInfo & { path: string }> {
-    const doc = await this.cli.json<{ lock: LockInfo & { path: string } }>(this.root, ['lock', rel]);
+  async lock(rel: string): Promise<LockDoc> {
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', rel]);
     this.waiting.delete(rel);
     await this.refresh();
-    return doc.lock;
+    return doc;
+  }
+
+  async keep(rel: string, side: 'mine' | 'theirs'): Promise<LockDoc> {
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', side === 'mine' ? '--keep-mine' : '--take-theirs', rel]);
+    await this.refresh();
+    return doc;
+  }
+
+  // No paths renews every lock the user holds in the repository.
+  async renewLocks(paths: string[] = []): Promise<RenewDoc> {
+    const doc = await this.cli.json<RenewDoc>(this.root, ['lock', '--renew', ...paths]);
+    await this.refresh();
+    return { renewed: doc.renewed ?? [], at_limit: doc.at_limit ?? [] };
+  }
+
+  async log(rel?: string): Promise<LogEntry[]> {
+    const doc = await this.cli.json<{ entries: LogEntry[] }>(this.root, ['log', ...(rel === undefined ? [] : ['--', rel])]);
+    return doc.entries;
+  }
+
+  async switchTo(name: string, create = false, start?: string): Promise<void> {
+    const args = create ? ['switch', '-c', name, ...(start ? [start] : [])] : ['switch', name];
+    await this.cli.exec(this.root, args);
+    await this.refresh();
+  }
+
+  async server(): Promise<string> {
+    return (await this.cli.exec(this.root, ['config', 'get', 'server'])).trim();
+  }
+
+  // Message of the newest commit; callers check that it is an unpublished local one.
+  async lastMessage(): Promise<string> {
+    return (await this.cli.exec(this.root, ['log', '-1', '--format=%B'])).trim();
   }
 
   async unlock(rel: string): Promise<void> {

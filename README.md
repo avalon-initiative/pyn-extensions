@@ -3,6 +3,8 @@
 Editor, engine and content-tool integrations for [pyn](https://github.com/avalon-initiative/pyn): exclusive paths, locks and status
 where people work. Every extension is a client of the pyn CLI and API; the server stays the only authority for locks and policy.
 
+pyn's documentation, including locks, exclusive paths and the `--json` output extensions read: [docs.pynlab.cloud](https://docs.pynlab.cloud).
+
 One repository, one release cycle per extension: each directory has its own version, changelog, tags, CI and publish channel, and
 can be maintained and released alone.
 

@@ -3,15 +3,17 @@ import { ChangeKind, PathState } from './model';
 import { Repository } from './repository';
 
 type Style = 'icons' | 'letters' | 'off';
+type LabelColors = 'locked' | 'all' | 'none';
 
-const ICON: Record<PathState['lock'], [string, string]> = {
+// Each state has its own shape as well as colour, so it reads without colour vision.
+export const ICON: Record<PathState['lock'], [string, string]> = {
   shared: ['git-merge', 'pyn.sharedForeground'],
   free: ['person', 'pyn.exclusiveForeground'],
-  mine: ['lock', 'pyn.lockedByYouForeground'],
+  mine: ['key', 'pyn.lockedByYouForeground'],
   other: ['lock', 'pyn.lockedByOthersForeground'],
 };
 
-const SYMBOL: Record<PathState['lock'], string> = { shared: '⇄', free: '◆', mine: '■', other: '■' };
+const SYMBOL: Record<PathState['lock'], string> = { shared: '⇄', free: '◆', mine: '⚿', other: '■' };
 
 const CHANGE_COLOR: Record<ChangeKind, string> = {
   modified: 'gitDecoration.modifiedResourceForeground',
@@ -34,6 +36,11 @@ export function describe(state: PathState): string {
   }
 }
 
+function colorsLabel(lock: PathState['lock'], labels: LabelColors): boolean {
+  if (labels === 'all') return true;
+  return labels === 'locked' && (lock === 'mine' || lock === 'other');
+}
+
 export class Decorations implements vscode.FileDecorationProvider, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<vscode.Uri[] | undefined>();
   readonly onDidChangeFileDecorations = this.emitter.event;
@@ -48,17 +55,26 @@ export class Decorations implements vscode.FileDecorationProvider, vscode.Dispos
     const repo = this.repos().find((r) => r.relative(uri) !== undefined);
     const rel = repo?.relative(uri);
     if (!repo || rel === undefined) return undefined;
-    const style = vscode.workspace.getConfiguration('pyn').get<Style>('explorer.badges', 'icons');
+    const config = vscode.workspace.getConfiguration('pyn');
+    const style = config.get<Style>('explorer.badges', 'icons');
+    const labels = config.get<LabelColors>('explorer.labelColors', 'locked');
     const state = repo.stateOf(rel);
     const change = repo.letterOf(rel);
-    const color = change ? new vscode.ThemeColor(CHANGE_COLOR[change.kind]) : undefined;
-    const tips = [change ? `${change.letter}` : '', state ? describe(state) : ''].filter(Boolean).join(' · ');
+    const color = state?.needsResolve
+      ? new vscode.ThemeColor(CHANGE_COLOR.conflict)
+      : change
+        ? new vscode.ThemeColor(CHANGE_COLOR[change.kind])
+        : state && colorsLabel(state.lock, labels)
+          ? new vscode.ThemeColor(ICON[state.lock][1])
+          : undefined;
+    const resolve = state?.needsResolve ? 'Needs resolve: keep mine or take theirs' : '';
+    const tips = [change ? `${change.letter}` : '', state ? describe(state) : '', resolve].filter(Boolean).join(' · ');
     if (!state || style === 'off') {
       return change ? new vscode.FileDecoration(change.letter, tips, color) : undefined;
     }
     if (style === 'letters') {
       const badge = change ? `${change.letter}${SYMBOL[state.lock]}` : SYMBOL[state.lock];
-      return new vscode.FileDecoration(badge, tips, color ?? new vscode.ThemeColor(ICON[state.lock][1]));
+      return new vscode.FileDecoration(badge, tips, color);
     }
     const [id, iconColor] = ICON[state.lock];
     // An icon badge (proposed codiconDecoration API) takes its own colour; the label keeps the change colour.
