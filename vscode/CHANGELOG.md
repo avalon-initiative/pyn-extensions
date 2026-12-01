@@ -31,3 +31,6 @@
   number only for an exclusive file (its newest revision's `mode`), and for every file with a CLI whose `log --json` has no
   `mode`. Copy Commit ID is now Copy Commit Hash, and a Timeline entry's Check Out This Version runs
   `pyn checkout <commit> -- <path>`, asking first when the file has local changes.
+- History view entries get Check Out This Commit (`pyn checkout --detach <commit>`, published or not), asking first when the
+  workspace has local changes (keep them, or discard the ones in the way with `--force`). The status bar and the History
+  view then show the detached commit's short hash.

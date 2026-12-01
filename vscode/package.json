@@ -187,6 +187,7 @@
       { "command": "pyn.viewCommit", "title": "View Commit", "category": "pyn", "icon": "$(eye)" },
       { "command": "pyn.copyCommitHash", "title": "Copy Commit Hash", "category": "pyn" },
       { "command": "pyn.checkoutVersion", "title": "Check Out This Version", "category": "pyn" },
+      { "command": "pyn.checkoutCommit", "title": "Check Out This Commit", "category": "pyn" },
       { "command": "pyn.openRevision", "title": "Open File at Revision", "category": "pyn", "icon": "$(go-to-file)" },
       { "command": "pyn.compareWithWorking", "title": "Compare with Working File", "category": "pyn", "icon": "$(compare-changes)" }
     ],
@@ -226,6 +227,7 @@
         { "command": "pyn.viewCommit", "when": "false" },
         { "command": "pyn.copyCommitHash", "when": "false" },
         { "command": "pyn.checkoutVersion", "when": "false" },
+        { "command": "pyn.checkoutCommit", "when": "false" },
         { "command": "pyn.openRevision", "when": "false" },
         { "command": "pyn.compareWithWorking", "when": "false" }
       ],
@@ -300,7 +302,8 @@
         { "command": "pyn.showLockHolder", "group": "2_lock@1", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
         { "command": "pyn.renew", "group": "2_lock@2", "when": "view == pyn.locks && viewItem == lock-mine && pyn.renew" },
         { "command": "pyn.viewCommit", "group": "1_open@1", "when": "view == pyn.history && viewItem == pyn:commit" },
-        { "command": "pyn.copyCommitHash", "group": "2_copy@1", "when": "view == pyn.history && viewItem == pyn:commit" }
+        { "command": "pyn.copyCommitHash", "group": "2_copy@1", "when": "view == pyn.history && viewItem == pyn:commit" },
+        { "command": "pyn.checkoutCommit", "group": "3_checkout@1", "when": "view == pyn.history && viewItem == pyn:commit" }
       ],
       "explorer/context": [
         { "command": "pyn.lock", "group": "7_pyn@1", "when": "pyn.active && !explorerResourceIsFolder" },

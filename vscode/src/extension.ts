@@ -524,6 +524,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await repo.cli.exec(repo.root, checkoutArgs(rel, item.rev.entry.commit));
       await repo.refresh();
     })),
+    vscode.commands.registerCommand('pyn.checkoutCommit', guard(async (arg?: unknown) => {
+      const node = arg as HistoryNode | undefined;
+      if (node?.kind !== 'commit') return;
+      const { repo, entry } = node;
+      const changes = repo.changes;
+      let force = false;
+      if (changes.working.length || changes.staged.length || changes.merge.length) {
+        const discard = 'Discard and Check Out';
+        const pick = await vscode.window.showWarningMessage(
+          `The workspace has local changes. Check out ${shortId(entry.commit)}?`,
+          {
+            modal: true,
+            detail:
+              'Check Out keeps changes the commit does not touch and stops, changing nothing, if any are in the way. ' +
+              'Discard and Check Out discards the ones in the way.',
+          },
+          'Check Out',
+          discard,
+        );
+        if (!pick) return;
+        force = pick === discard;
+      }
+      await withProgress('Checking Out', () => repo.detach(entry.commit, force));
+      historyView.refresh();
+    })),
     vscode.commands.registerCommand('pyn.openRevision', guard(async (item: RevisionItem) => {
       const uri = item instanceof RevisionItem ? item.revisionUri() : undefined;
       if (!uri || !item.rev.ref) return;

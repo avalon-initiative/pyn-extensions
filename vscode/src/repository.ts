@@ -21,7 +21,7 @@ import {
   pathStates,
 } from './model';
 import { baseUri } from './base';
-import { BranchDoc, LogEntry, branchTitle, historyKey } from './history';
+import { BranchDoc, LogEntry, branchTitle, detachArgs, historyKey, shortId } from './history';
 
 const LETTERS: Record<ChangeKind, string> = {
   modified: 'M',
@@ -103,6 +103,8 @@ export class Repository implements vscode.Disposable {
   // False when the CLI refuses `commit --amend` on a pyn server workspace.
   amend = false;
   branches?: BranchDoc;
+  // The commit the extension last detached HEAD at; the CLI's JSON names no detached commit.
+  detachedAt?: string;
   historyKey = '';
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
@@ -297,6 +299,7 @@ export class Repository implements vscode.Disposable {
       this.history ? this.cli.json<BranchDoc>(this.root, ['branch']).catch(() => this.branches) : undefined,
     ]);
     this.status = status;
+    if (status.branch !== null) this.detachedAt = undefined;
     this.branches = branches;
     this.changes = changesOf(status, files.files);
     this.states = pathStates(files.files, status, this.me);
@@ -327,8 +330,8 @@ export class Repository implements vscode.Disposable {
         : [
             {
               command: 'pyn.checkout',
-              title: `$(${branch === null ? 'git-commit' : 'git-branch'}) ${branchTitle(branch, this.changes)}`,
-              tooltip: `pyn: ${branch ?? 'detached HEAD'}, Checkout Branch...`,
+              title: `$(${branch === null ? 'git-commit' : 'git-branch'}) ${branchTitle(branch, this.changes, this.detachedAt)}`,
+              tooltip: `pyn: ${branch ?? this.detachedLabel()}, Checkout Branch...`,
               arguments: [this],
             },
           ]),
@@ -387,6 +390,18 @@ export class Repository implements vscode.Disposable {
   async log(rel?: string): Promise<LogEntry[]> {
     const doc = await this.cli.json<{ entries: LogEntry[] }>(this.root, ['log', ...(rel === undefined ? [] : ['--', rel])]);
     return doc.entries;
+  }
+
+  detachedLabel(): string {
+    return this.detachedAt ? `detached HEAD at ${shortId(this.detachedAt)}` : 'detached HEAD';
+  }
+
+  async detach(commit: string, force: boolean): Promise<void> {
+    await this.cli.exec(this.root, detachArgs(commit, force));
+    // A refresh begun before the checkout would read the old branch and clear the commit.
+    await this.refreshing?.catch(() => undefined);
+    this.detachedAt = commit;
+    await this.refresh();
   }
 
   async switchTo(name: string, create = false, start?: string): Promise<void> {

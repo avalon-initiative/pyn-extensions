@@ -7,6 +7,7 @@ import {
   branchPicks,
   branchTitle,
   checkoutArgs,
+  detachArgs,
   fileRevisions,
   getArgs,
   historyKey,
@@ -26,6 +27,8 @@ test('branch title marks working, staged and merge changes', () => {
   assert.equal(branchTitle('main', { ...none, working: [change] }), 'main*');
   assert.equal(branchTitle('topic', { ...none, working: [change], staged: [change], merge: [change] }), 'topic*+!');
   assert.equal(branchTitle(null, none), 'detached');
+  assert.equal(branchTitle(null, { ...none, working: [change] }, '4174b06770e775a1'), '4174b06770*');
+  assert.equal(branchTitle('main', none, '4174b06770e775a1'), 'main');
 });
 
 test('branch picks sort by name and describe head, ahead and current', () => {
@@ -155,6 +158,11 @@ test('the hover state names a revision only for a numbered path', () => {
 
 test('checking out a version names the commit and the path', () => {
   assert.deepEqual(checkoutArgs('docs/a.md', '4174b06770e775a1'), ['checkout', '--yes', '4174b06770e775a1', '--', 'docs/a.md']);
+});
+
+test('checking out a commit detaches HEAD, forcing only when asked', () => {
+  assert.deepEqual(detachArgs('4174b06770e775a1'), ['checkout', '--detach', '4174b06770e775a1']);
+  assert.deepEqual(detachArgs('4174b06770e775a1', true), ['checkout', '--detach', '--force', '4174b06770e775a1']);
 });
 
 test('history key follows branch, head, unpublished and behind', () => {
