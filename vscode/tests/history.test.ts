@@ -6,11 +6,14 @@ import {
   branchNameError,
   branchPicks,
   branchTitle,
+  checkoutArgs,
   fileRevisions,
   getArgs,
   historyKey,
+  numberedPath,
   refLabel,
   relativeTime,
+  revisionState,
   shortId,
 } from '../src/history';
 import { Changes } from '../src/model';
@@ -38,8 +41,8 @@ test('branch picks sort by name and describe head, ahead and current', () => {
     picks.map((p) => [p.name, p.description, p.current]),
     [
       ['empty', '', false],
-      ['main', '18bbca9c · 2↑ · current', true],
-      ['topic', '83f7726a', false],
+      ['main', '18bbca9cd6 · 2↑ · current', true],
+      ['topic', '83f7726a4c', false],
     ],
   );
 });
@@ -116,8 +119,42 @@ test('an unpublished deletion has nothing to read but its previous content', () 
 test('a file ref reads by revision or by commit', () => {
   assert.deepEqual(getArgs('docs/a.md', { revision: 3 }), ['get', 'docs/a.md', '--rev', '3']);
   assert.deepEqual(getArgs('docs/a.md', { commit: '4174b06770e775a1' }), ['get', 'docs/a.md', '--commit', '4174b06770e775a1']);
-  assert.equal(refLabel({ revision: 3 }), '3');
-  assert.equal(refLabel({ commit: '4174b06770e775a1' }), '4174b067');
+  assert.equal(refLabel({ revision: 3 }, '4174b06770e775a1', true), '3');
+  assert.equal(refLabel({ revision: 3 }, '4174b06770e775a1', false), '4174b06770');
+  assert.equal(refLabel({ commit: '4174b06770e775a1' }, '4174b06770e775a1', true), '4174b06770');
+});
+
+test('a path is numbered when its newest published revision is exclusive, or the CLI sends no mode', () => {
+  assert.equal(numberedPath([entry({ revision: 2 }), entry({ revision: 1 })]), true);
+  assert.equal(numberedPath([entry({ revision: 2, mode: 'exclusive' }), entry({ revision: 1, mode: 'shared' })]), true);
+  assert.equal(numberedPath([entry({ revision: 2, mode: 'shared' }), entry({ revision: 1, mode: 'exclusive' })]), false);
+  assert.equal(
+    numberedPath([entry({ published: false, mode: null }), entry({ revision: 1, mode: 'exclusive' })]),
+    true,
+  );
+  assert.equal(numberedPath([entry({ revision: 1, mode: null })]), false);
+  assert.equal(numberedPath([entry({ published: false, mode: null })]), false);
+  assert.deepEqual(
+    fileRevisions([entry({ commit: 'c2', revision: 2, mode: 'shared' }), entry({ commit: 'c1', revision: 1, mode: 'shared' })]).map(
+      (r) => [r.numbered, r.previousCommit],
+    ),
+    [
+      [false, 'c1'],
+      [false, undefined],
+    ],
+  );
+});
+
+test('the hover state names a revision only for a numbered path', () => {
+  assert.equal(revisionState(entry({ revision: 4 }), true), 'Revision 4');
+  assert.equal(revisionState(entry({ revision: 4 }), false), '');
+  assert.equal(revisionState(entry({ revision: 3, deleted: true }), true), 'Deleted in revision 3');
+  assert.equal(revisionState(entry({ revision: 3, deleted: true }), false), 'Deleted');
+  assert.equal(revisionState(entry({ published: false }), true), 'Not pushed yet');
+});
+
+test('checking out a version names the commit and the path', () => {
+  assert.deepEqual(checkoutArgs('docs/a.md', '4174b06770e775a1'), ['checkout', '--yes', '4174b06770e775a1', '--', 'docs/a.md']);
 });
 
 test('history key follows branch, head, unpublished and behind', () => {
@@ -128,5 +165,5 @@ test('history key follows branch, head, unpublished and behind', () => {
   assert.notEqual(k, historyKey(doc, 1, 0));
   assert.notEqual(k, historyKey(doc, 0, 1));
   assert.notEqual(k, historyKey({ ...doc, current: 'topic' }, 0, 0));
-  assert.equal(shortId('18bbca9cd679b53d'), '18bbca9c');
+  assert.equal(shortId('18bbca9cd679b53d'), '18bbca9cd6');
 });

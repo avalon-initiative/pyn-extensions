@@ -27,3 +27,7 @@
   in progress. Hidden with a CLI that does not amend on a pyn server.
 - Unpublished local commits open in the Timeline (Open File at Revision, Compare with Working File and the diff against the
   version before) with `get --commit`; they stay unopenable with a CLI without it. View Commit shows them in the History view.
+- Timeline and History hovers name each commit by its 10-digit short hash, as `pyn log` does; the Timeline shows a revision
+  number only for an exclusive file (its newest revision's `mode`), and for every file with a CLI whose `log --json` has no
+  `mode`. Copy Commit ID is now Copy Commit Hash, and a Timeline entry's Check Out This Version runs
+  `pyn checkout <commit> -- <path>`, asking first when the file has local changes.
