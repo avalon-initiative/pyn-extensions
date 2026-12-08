@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "not_exclusive",
+    "message": "README.md is not an exclusive path; there is nothing to lock",
+    "status": 400
+  },
+  "version": 1
+}

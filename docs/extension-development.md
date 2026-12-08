@@ -6,6 +6,23 @@ Each top-level directory is one extension with its own toolchain: `vscode/` (Typ
 `addons/pyn/`), `unreal/` (C++ plugin), `unity/` (C# package), `blender/` (Python extension). Nothing is shared at build time
 except what sits in `shared/`.
 
+## A local server
+
+```bash
+make dev        # server, users alice and bob, and a sample project where bob holds a lock
+make dev-down   # stop it and delete everything
+python3 scripts/devserver.py run bob unlock art/enemy.png   # act as either user
+```
+
+Needs Python 3.12 or later. An extension itself only ever calls the `pyn` CLI; the server is there so the CLI has something
+to talk to. On Linux the script downloads the released CLI and server and needs nothing else. pyn releases no server binary
+for macOS or Windows, so there it runs the server from the release image and needs Docker. `make` is optional:
+`python3 scripts/devserver.py up` does the same as `make dev`.
+
+Everything lives in `~/.pyn-extensions-dev` (override with `PYN_DEV_DIR`), the sample workspace in `workspace/` below it. It
+must be outside any git checkout: inside one, `pyn` works on that git repository and its remote. The server listens on
+`127.0.0.1:7878` (override with `PYN_DEV_PORT`), keeps its data in memory and has throwaway passwords.
+
 ## Versions and releases
 
 - Every extension keeps its own semantic version in its own manifest (`package.json`, `plugin.cfg`, `Pyn.uplugin`,

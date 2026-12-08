@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "files.schema.json",
+  "title": "pyn files --json",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "common.schema.json#/$defs/mode"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "file_mode": {
+            "type": "string"
+          },
+          "lock": {
+            "anyOf": [
+              {
+                "$ref": "common.schema.json#/$defs/lock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "mode",
+          "revision",
+          "lock"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "files"
+  ]
+}

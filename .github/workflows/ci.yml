@@ -35,7 +35,17 @@ jobs:
         run: |
           base="${{ github.event.pull_request.base.sha || 'HEAD~1' }}"
           files=$(git diff --name-only "$base" HEAD)
+          echo "dev=$(echo "$files" | grep -qE '^(shared/|scripts/|Makefile|\.github/workflows/ci\.yml)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "vscode=$(echo "$files" | grep -qE '^(vscode|shared)/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Dev server and schemas
+        if: steps.changed.outputs.dev == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          for args in "" "--docker"; do
+            make dev DEV_ARGS="$args"
+            make check-schemas
+            make dev-down
+          done
 
       - name: VS Code extension
         if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
