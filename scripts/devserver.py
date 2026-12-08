@@ -1,4 +1,4 @@
-"""Disposable pyn server and sample project for extension development: up, down, env, run."""
+"""Disposable pyn server and sample project for extension development: up, down, env, run, godot."""
 import argparse, hashlib, io, json, os, platform, secrets, shutil, signal, struct, subprocess, sys
 import tarfile, time, urllib.request, zipfile, zlib
 from pathlib import Path
@@ -37,6 +37,10 @@ config_version=5
 [application]
 
 config/name="pyn sample"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/pyn/plugin.cfg")
 """
 
 
@@ -169,7 +173,7 @@ def seed():
 
     work = workspace("alice")
     write(work / "project.godot", PROJECT)
-    write(work / ".pyn" / "ignore", ".godot/\naddons/pyn/\n")
+    write(work / ".pyn" / "ignore", ".godot/\naddons/pyn\n")
     write(work / "README.md", "# Sample project\n")
     write(work / "scripts" / "player.gd", "extends Node2D\n")
     write(work / "levels" / "arena.tscn", '[gd_scene format=3]\n\n[node name="Arena" type="Node2D"]\n')
@@ -182,6 +186,35 @@ def seed():
     pyn("alice", "member", "set", "bob", "writer", cwd=work)
     pyn("bob", "clone", "alice/sample", str(workspace("bob")))
     pyn("bob", "lock", "art/enemy.png", cwd=workspace("bob"))
+
+
+def install_addon():
+    """Links the add-on into the sample project, so edits here show up there. Copies where links are not allowed."""
+    source = Path(__file__).resolve().parent.parent / "godot" / "addons" / "pyn"
+    link = workspace("alice") / "addons" / "pyn"
+    link.parent.mkdir(exist_ok=True)
+    if link.is_symlink():
+        link.unlink()
+    elif link.exists():
+        shutil.rmtree(link)
+    try:
+        link.symlink_to(source, target_is_directory=True)
+    except OSError:
+        shutil.copytree(source, link)
+
+
+def godot(args):
+    refuse_git_checkout()
+    if not (workspace("alice") / ".pyn").is_dir():
+        die("no sample workspace; run `up` first")
+    editor = os.environ.get("GODOT", "godot")
+    if not shutil.which(editor):
+        die(f"cannot find '{editor}'; set GODOT to the Godot 4.4 or later executable")
+    install_addon()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYN_")}
+    env |= {"PYN_BIN": str(binary("cli")), "PYN_CONFIG_DIR": str(DEV / "users" / "alice")}
+    options = args or ["--editor"]
+    return subprocess.call([editor, "--path", str(workspace("alice")), *options], env=env)
 
 
 def stop():
@@ -240,9 +273,13 @@ def main():
     start.add_argument("--docker", action="store_true", help="run the server from the release image")
     commands.add_parser("down", help="stop the server and delete its workspace and sign-ins")
     commands.add_parser("env", help="print the variables that make a tool act as alice")
+    commands.add_parser("godot", help="open the sample project in Godot as alice; options replace --editor")
     run = commands.add_parser("run", help="run pyn as a user, in the sample workspace")
     run.add_argument("user", choices=["alice", "bob"])
     run.add_argument("args", nargs=argparse.REMAINDER)
+    # Godot's own options are passed through untouched
+    if sys.argv[1:2] == ["godot"]:
+        sys.exit(godot(sys.argv[2:]))
     args = parser.parse_args()
 
     if args.command == "up":

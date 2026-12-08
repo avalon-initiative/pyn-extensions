@@ -1,8 +1,10 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help check check-vscode check-schemas dev dev-down
+.PHONY: help check check-vscode check-schemas dev dev-down godot check-godot check-godot-live
 
 PYTHON ?= python3
+GODOT ?= godot
+export GODOT
 VENV := .venv
 
 $(VENV):
@@ -26,3 +28,14 @@ check: ## Repository-wide checks (manifests and versions)
 
 check-vscode: ## VS Code extension: install, compile and unit tests
 	cd vscode && npm ci --no-audit --no-fund && npm test
+
+godot: ## Open the sample project in Godot with the add-on (after `make dev`)
+	$(PYTHON) -I scripts/devserver.py godot
+
+check-godot: ## Godot add-on: unit tests (GODOT=path/to/godot)
+	$(GODOT) --headless --path godot --import
+	$(GODOT) --headless --path godot -s res://tests/run.gd
+
+check-godot-live: ## Godot add-on against the running dev server
+	$(PYTHON) -I scripts/devserver.py godot --headless --import
+	$(PYTHON) -I scripts/devserver.py godot --headless -s $(CURDIR)/godot/tests/live.gd

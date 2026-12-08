@@ -36,6 +36,7 @@ jobs:
           base="${{ github.event.pull_request.base.sha || 'HEAD~1' }}"
           files=$(git diff --name-only "$base" HEAD)
           echo "dev=$(echo "$files" | grep -qE '^(shared/|scripts/|Makefile|\.github/workflows/ci\.yml)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "godot=$(echo "$files" | grep -qE '^(godot|shared|scripts)/|^Makefile|^\.github/workflows/ci\.yml' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "vscode=$(echo "$files" | grep -qE '^(vscode|shared)/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Dev server and schemas
@@ -46,6 +47,23 @@ jobs:
             make check-schemas
             make dev-down
           done
+
+      # The oldest Godot the add-on supports
+      - name: Godot add-on
+        if: steps.changed.outputs.godot == 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          GODOT_RELEASE: 4.4-stable
+          GODOT_SHA512: 3d56a7698bdf7027e41e5e0a930b6b93f89a204eb95b9cd0b8ae25180231994029e211984863a5ebb59759b3e602ae1d042e745ab1b7cbbfeda62652c3936f60
+        run: |
+          zip="Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          curl -fsSL -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/$GODOT_RELEASE/$zip"
+          echo "$GODOT_SHA512  $RUNNER_TEMP/$zip" | sha512sum -c
+          unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
+          export GODOT="$RUNNER_TEMP/${zip%.zip}"
+          make check-godot
+          make dev
+          make check-godot-live
+          make dev-down
 
       - name: VS Code extension
         if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'

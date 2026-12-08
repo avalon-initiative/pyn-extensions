@@ -1,8 +1,47 @@
 # pyn for Godot
 
-Lock and unlock from the FileSystem dock, with lock state on every exclusive file. The add-on lives in `addons/pyn/`, the path Godot loads plugins from.
+Locks for the files that cannot be merged (art, audio, models, scenes), inside the Godot editor.
 
-Status: not started. Tracked in #4.
+**Status: early.** The add-on adds a **Locks** dock that lists who holds what. Locking from the editor is not built yet,
+and there is no release. Help is welcome: see [#4](https://github.com/avalon-initiative/pyn-extensions/issues/4).
+
+## Try it
+
+Needs Godot 4.4 or later. From the repository root:
+
+```bash
+make dev                              # local pyn server and sample project
+make godot GODOT=/path/to/godot       # opens the sample project with the add-on
+```
+
+The Locks dock (lower left) shows `art/enemy.png` held by bob. Change it from a terminal and press Refresh:
+
+```bash
+python3 scripts/devserver.py run bob unlock art/enemy.png
+```
+
+In a pyn project of your own, copy `addons/pyn/` into its `addons/` folder, enable **pyn** under Project Settings, Plugins,
+and sign in once with `pyn login`. If `pyn` is not on your `PATH`, set `pyn/cli_path` in Editor Settings.
+
+## Develop
+
+| File | What it is |
+| --- | --- |
+| `addons/pyn/pyn_client.gd` | runs the CLI and reads its JSON; no UI |
+| `addons/pyn/lock_dock.gd` | the dock; reads on a thread |
+| `addons/pyn/plugin.gd` | adds the dock to the editor |
+
+The sample project links to `addons/pyn/` here, so edit these files and reload the plugin to see a change (on Windows
+without symlink rights it is a copy: run `make godot` again).
+
+```bash
+make check-godot GODOT=/path/to/godot         # unit tests, no server needed
+make check-godot-live GODOT=/path/to/godot    # the dock against the dev server
+```
+
+Behaviour to follow: the [specification](../shared/specifications/behaviour.md).
+
+## Releases
 
 - Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
 - Release tag: `godot-v<version>`.
