@@ -1,0 +1,81 @@
+{
+  "files": [
+    {
+      "file_mode": "100644",
+      "lock": null,
+      "mode": "shared",
+      "path": ".pyn/ignore",
+      "revision": 1
+    },
+    {
+      "file_mode": "100644",
+      "lock": null,
+      "mode": "exclusive",
+      "path": ".pyn/pyn.toml",
+      "revision": 1
+    },
+    {
+      "file_mode": "100644",
+      "lock": null,
+      "mode": "shared",
+      "path": "README.md",
+      "revision": 1
+    },
+    {
+      "file_mode": "100644",
+      "lock": {
+        "acquired_at": "2030-01-01T12:00:00Z",
+        "expires_at": "2030-01-01T20:00:00Z",
+        "identity": {
+          "avatar_url": null,
+          "display_name": null,
+          "user": "bob"
+        },
+        "owner": "bob",
+        "path": "art/enemy.png"
+      },
+      "mode": "exclusive",
+      "path": "art/enemy.png",
+      "revision": 1
+    },
+    {
+      "file_mode": "100644",
+      "lock": {
+        "acquired_at": "2030-01-01T12:00:00Z",
+        "expires_at": "2030-01-01T20:00:00Z",
+        "identity": {
+          "avatar_url": null,
+          "display_name": null,
+          "user": "alice"
+        },
+        "owner": "alice",
+        "path": "art/hero.png"
+      },
+      "mode": "exclusive",
+      "path": "art/hero.png",
+      "revision": 1
+    },
+    {
+      "file_mode": "100644",
+      "lock": null,
+      "mode": "exclusive",
+      "path": "levels/arena.tscn",
+      "revision": 1
+    },
+    {
+      "file_mode": "100644",
+      "lock": null,
+      "mode": "shared",
+      "path": "project.godot",
+      "revision": 1
+    },
+    {
+      "file_mode": "100644",
+      "lock": null,
+      "mode": "shared",
+      "path": "scripts/player.gd",
+      "revision": 1
+    }
+  ],
+  "version": 1
+}
