@@ -17,7 +17,8 @@ make dev          # or: python3 scripts/devserver.py up
 
 That gives you a pyn server on your own machine and a sample project in `~/.pyn-extensions-dev/workspace`, with one file
 locked by a second user, so there is something to see straight away. Then follow the README of the extension you want:
-[Godot](godot/README.md), [VS Code](vscode/README.md).
+[Godot](godot/README.md), [VS Code](vscode/README.md),
+[Unity](unity/README.md), [Unreal](unreal/README.md), [Blender](blender/README.md).
 
 ## Read before writing code
 
@@ -28,6 +29,10 @@ locked by a second user, so there is something to see straight away. Then follow
 
 Missing a CLI flag or JSON field? Open an issue in [pyn](https://github.com/avalon-initiative/pyn) rather than working
 around it.
+
+## Your editor or engine is not listed
+
+Add it: [adding an editor or engine](docs/new-extension.md).
 
 ## Take an issue
 

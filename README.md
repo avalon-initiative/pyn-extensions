@@ -17,6 +17,7 @@ can be maintained and released alone.
 | Blender | [`blender/`](blender/) | `blender-v<version>` | Blender Extensions | planned |
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): build or improve an extension. Start here.
+- [`docs/new-extension.md`](docs/new-extension.md): add an editor or engine that is not listed.
 - [`shared/`](shared/): specifications, schemas and documentation every extension uses.
 - [`docs/extension-development.md`](docs/extension-development.md): layout, versions, tags and releases.
 - [`docs/integration-guidelines.md`](docs/integration-guidelines.md): how an extension talks to pyn and behaves for users.
