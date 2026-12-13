@@ -1,95 +1,69 @@
-# pyn for VS Code
+# PYN for VS Code
 
-[pyn](https://github.com/avalon-initiative/pyn) is version control that merges what can be merged and locks what shouldn't
-be: files that merge (code, text) are shared, and files that don't (art, levels, binaries) are exclusive, with locks the
-server enforces. This extension brings a pyn workspace into VS Code's own Source Control view, with a Locks view for
-exclusive files and lock state on every file in the explorer.
+**Merge what can be merged. Lock what shouldn't be.**
 
-## Features
+[PYN](https://github.com/avalon-initiative/pyn) is version control for projects that mix code with files nobody can merge.
+Code and text work the way you know from Git. Art, levels, audio and other binaries are exclusive: one person holds the lock,
+and the server enforces it. This extension puts all of that in VS Code.
 
-### Source Control
+![The explorer marks each file as shared, free, locked by you or locked by someone else](https://raw.githubusercontent.com/avalon-initiative/pyn-extensions/main/vscode/images/screenshots/explorer.png)
 
-- A `pyn` provider with Merge Changes, Staged Changes and Changes groups: stage, unstage and discard, commit from the message
-  box (Ctrl+Enter), push, update and sync, and quick diff in the editor gutter against the revision the workspace has.
-- The status bar shows files behind and commits to publish, and how many locks you hold.
-- **Incoming Changes**: files the server has newer revisions of, with an inline Update; clicking one diffs your revision
-  against the server's.
-- **Commit menu** (Source Control `...`): Commit, Commit (Amend), Undo Last Commit and Use Previous Commit Message. Amend and
-  Undo work on unpublished local commits only, since published history is immutable. Undo keeps the commit's changes staged
-  and puts its message back in the box. Up and Down in the message box walk earlier messages.
-- **Merge conflicts**: Accept Current and Accept Incoming on each file in Merge Changes (Accept All on the group); staging a
-  file marks it resolved, after a confirmation if it still has conflict markers.
+- **See who has what.** Every file in the explorer shows whether it is shared, free to lock, yours or taken.
+- **Lock without leaving the editor.** Lock, unlock, renew, or be told when a file is free.
+- **Use the Source Control view you know.** Stage, commit, push, diff, branch and resolve conflicts.
+- **Look back.** File history in the Timeline, and the branch's commits in a History view.
 
-### Branches and history
+## Get started
 
-- **Branches**: the current branch at the left of the status bar (`main*` with local changes, `+` staged, `!` conflicts).
-  Click it for a picker of the workspace's branches, with Create new branch... and Create new branch from... at the top.
-- **File history in the Timeline** (Explorer > Timeline, source "pyn History"): each revision of the open file with its
-  summary, author and time, named by its short commit hash; exclusive files also show their revision number. Clicking one
-  diffs it against the revision before it; Open File at Revision, Compare with Working File, View Commit, Copy Commit Hash and
-  Check Out This Version (asking first when the file has local changes) are on the item. Unpublished local commits are listed
-  too. Needs VS Code 1.145 or later.
-- **History view** in the Source Control side bar: the current branch's newest 50 commits with author, relative time and
-  short hash, unpublished ones marked. Clicking a commit opens its message and diff; Copy Commit Hash and Check Out This
-  Commit are on its context menu. Checking out a commit asks first when the workspace has local changes, and the status bar
-  then shows the commit's short hash; the branch picker switches back.
+1. **Install the `pyn` CLI**, 0.3.3 or later, from the [PYN releases](https://github.com/avalon-initiative/pyn/releases), and
+   put it on your `PATH`.
+2. **Sign in and clone** a repository from your PYN server:
 
-### Locks and exclusive files
+   ```bash
+   pyn login <user> --server https://<your server>
+   pyn clone <owner>/<name>
+   ```
 
-- **Locks view** in the Source Control side bar: every exclusive file, grouped as Locked by You, Locked by Others and Up for
-  Grabs, with inline Lock, Unlock and Notify Me When Free. Lock changes arrive live from the server.
-- **Explorer badges**: a symbol after each file's change letter, one shape per state: `⇄` shared, `◆` exclusive and free,
-  `⚿` locked by you, `■` locked by someone else. Names of locked files are coloured too (a local change's colour wins).
-- **Active file in the status bar**: the open file's mode and lock (Shared, Exclusive, Locked by you, Locked by bob); click it
-  to lock, unlock or be told when it is free.
-- **Lock prompts**: opening an exclusive file nobody holds offers to lock it, and pushing a change to an exclusive file you
-  have not locked offers to lock it first. Lock and Unlock are on the explorer and editor tab context menus.
-- **Lease renewal**: when a lock you hold is about to expire, a warning names the file and when its lease ends, with Renew.
-  Renew is also on each file in Locked by You, and Renew All My Locks is in the Locks view title and the command palette. A
-  lock already held as long as the policy allows cannot be renewed: the warning then says to commit or unlock it instead.
-- **Files edited on an older revision**: locking an exclusive file you changed while the server moved on takes the lock at the
-  server's revision and offers Keep Mine (your changes become an edit of that revision), Take Theirs (the server's revision
-  comes in and your copy is set aside as `<path>.mine`) or Later. Until one side is kept the file shows "needs resolve" in
-  Source Control, the explorer and the Locks view, and the status bar counts such files.
-- **Show Lock Holder** says who holds a file's lock, since when and until when.
+3. **Open the folder** in VS Code. PYN appears in Source Control, with the Locks and History views below it.
 
-### Web app
+New to PYN? The [documentation](https://docs.pynlab.cloud) covers running a server and choosing which paths are exclusive.
 
-Open File in Web App (explorer, editor tab, Source Control and Locks view menus) and Open Repository in Web App (Source
-Control `...`) open the workspace's server and repository in the browser.
+## Locks and exclusive files
 
-## Requirements
+| Badge | State |
+| --- | --- |
+| `⇄` | Shared: anyone can edit, changes are merged |
+| `◆` | Exclusive, and nobody holds it |
+| `⚿` | Exclusive, locked by you |
+| `■` | Exclusive, locked by someone else |
 
-- The `pyn` CLI, 0.3.3 or later, from the [pyn releases](https://github.com/avalon-initiative/pyn/releases). The extension
-  checks the version when it starts and says what to update when it is too old.
-- A pyn workspace: sign in once with `pyn login <user> --server https://<your server>` and clone a repository with
-  `pyn clone <owner>/<name>`.
-- VS Code 1.90 or later (the Timeline needs 1.145 or later).
+- **Locks view:** every exclusive file, grouped as Locked by You, Locked by Others and Up for Grabs. Changes arrive live.
+- **Lock when you need it:** opening a free exclusive file offers to lock it, and so does pushing a change to one you have not
+  locked. Lock and Unlock are also on the explorer and editor tab menus.
+- **Notify Me When Free** tells you when someone else's file is released, and **Show Lock Holder** says who has it, since when
+  and until when.
+- **Lease renewal:** a warning with a Renew button before a lock you hold runs out.
+- **Changed a file before locking it?** If the server moved on in the meantime, choose Keep Mine or Take Theirs. Take Theirs
+  sets your copy aside as `<path>.mine`.
 
-Every action runs the `pyn` CLI in the workspace, so sign-in, server and repository come from your existing `pyn login` and
-workspace. The server stays the only authority for locks and policy. `pyn: Show Output` shows every CLI call the extension
-made.
+## Source control
 
-## Install
+![Source Control with a change ready to commit, the Locks view and the branch's history](https://raw.githubusercontent.com/avalon-initiative/pyn-extensions/main/vscode/images/screenshots/source-control.png)
 
-Install it from the Visual Studio Marketplace: search for `pyn` in the Extensions view, or run
-`code --install-extension avalon-initiative.pyn`.
+- **Changes:** stage, unstage, discard, commit (Ctrl+Enter), amend, undo the last unpublished commit, push, update and sync,
+  with change marks in the editor gutter.
+- **Incoming changes:** files that are newer on the server, with a diff and an Update button.
+- **Merge conflicts:** Accept Current or Accept Incoming, for one file or all of them.
+- **Branches:** the current branch is in the status bar. Click it to switch or create one.
+- **Timeline:** each revision of the open file. Diff it, open it, or check it out. Needs VS Code 1.145 or later.
+- **History:** the branch's newest 50 commits. Click one for its message and diff.
+- **Web app:** open the current file or the repository in your server's web app.
 
-To install a `.vsix` file instead, use Extensions > `...` > Install from VSIX.
+## Git and PYN in the same folder
 
-## Getting started
-
-1. Install the pyn CLI and sign in: `pyn login <user> --server https://<your server>`.
-2. Clone a repository: `pyn clone <owner>/<name> ~/work/<name>`.
-3. Open that folder in VS Code. The pyn provider appears in Source Control, with the Locks and History views below it.
-
-If `pyn` is not on your `PATH`, set `pyn.path` to the CLI's full path.
-
-### Git and pyn in the same folder
-
-If the folder also has a `.git`, Source Control shows both a Git and a pyn section. When you use pyn for that folder, turn
-VS Code's Git support off there, so a commit does not go to the wrong one: open Settings, choose the Workspace tab, search
-for `git.enabled` and clear it. Or put this in the folder's `.vscode/settings.json`:
+If the folder also has a `.git`, Source Control shows both Git and PYN. When you use PYN for that folder, turn VS Code's Git
+support off there so a commit does not go to the wrong one. Open Settings, choose the Workspace tab and clear `git.enabled`,
+or add this to the folder's `.vscode/settings.json`:
 
 ```json
 {
@@ -104,39 +78,39 @@ everyone who opens the folder.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `pyn.path` | `pyn` | Path to the pyn CLI. |
+| `pyn.path` | `pyn` | The `pyn` CLI: a command on your `PATH`, or a full path. |
 | `pyn.explorer.badges` | `letters` | `letters` for a symbol per lock state, or `off`. |
-| `pyn.explorer.labelColors` | `locked` | Colour file names by lock state: `locked`, `all` or `none`. |
-| `pyn.refreshInterval` | `60` | Seconds between background refreshes; 0 turns them off. Lock changes arrive live either way. |
-| `pyn.promptToLock` | `true` | Offer to lock an exclusive file nobody holds when you open it. |
+| `pyn.explorer.labelColors` | `locked` | Colour file names by lock state: `locked`, `all` (as in the screenshots) or `none`. |
+| `pyn.refreshInterval` | `60` | Seconds between background refreshes; `0` turns them off. Lock changes arrive live either way. |
+| `pyn.promptToLock` | `true` | Offer to lock a free exclusive file when you open it. |
 | `pyn.smartCommit` | `false` | Commit all changes when nothing is staged, without asking. |
 | `pyn.pushAfterCommit` | `false` | Publish to the server right after each commit. |
 
-The lock state colours are theme colours (`pyn.sharedForeground`, `pyn.exclusiveForeground`, `pyn.lockedByYouForeground`,
-`pyn.lockedByOthersForeground`) that a theme or `workbench.colorCustomizations` can change.
+Themes and `workbench.colorCustomizations` can change the colours: `pyn.sharedForeground`, `pyn.exclusiveForeground`,
+`pyn.lockedByYouForeground` and `pyn.lockedByOthersForeground`.
 
-## Feedback and source
+## Troubleshooting
 
-Issues and source: [avalon-initiative/pyn-extensions](https://github.com/avalon-initiative/pyn-extensions) (this extension
-lives in `vscode/`). Licensed under Apache-2.0.
+- **"pyn CLI not found":** set `pyn.path` to the CLI's full path, without `~`. After changing your `PATH`, quit VS Code and
+  open it again.
+- **PYN is not in Source Control:** the open folder must be a PYN workspace, which has a `.pyn` folder. Check that
+  `pyn whoami` works there in a terminal.
+- **Something else:** run **pyn: Show Output** from the command palette to see every CLI call the extension made, and include
+  it when you report a problem.
 
-## Develop
+The extension runs your `pyn` CLI for everything, so it uses the sign-in you already have and stores no passwords or tokens
+itself.
 
-Needs Node.js 22 or later.
+## Help and feedback
 
-```bash
-cd vscode
-npm ci
-npm test          # compile and run the unit tests (node:test)
-npm run watch     # rebuild the development bundle on change (reload the development host with Ctrl+R)
-npm run package   # build the .vsix (pyn-<version>.vsix)
-```
+- [Documentation](https://docs.pynlab.cloud)
+- [Report a bug or ask for a feature](https://github.com/avalon-initiative/pyn-extensions/issues)
+- [Discord](https://discord.gg/FFDsFw9F4g)
+- [Source code](https://github.com/avalon-initiative/pyn-extensions/tree/main/vscode), and how to
+  [contribute](https://github.com/avalon-initiative/pyn-extensions/blob/main/CONTRIBUTING.md)
 
-Open the `vscode/` folder in VS Code and press F5 (Run pyn extension). It builds a development bundle in `.dev/` whose
-manifest enables the proposed `codiconDecoration` API, and starts the Extension Development Host with
-`--enable-proposed-api=avalon-initiative.pyn`. Development builds add an `icons` explorer badge style (and default to it): a
-green merge icon on shared files, a yellow person on exclusive files nobody holds, a blue key on files you hold and a red lock
-on files someone else holds. The published package uses stable APIs only, so it has the `letters` style.
+## Support PYN
 
-Version, changelog and release tag (`vscode-v<version>`) are this directory's own; supported pyn versions are in
-[compatibility](https://github.com/avalon-initiative/pyn-extensions/blob/main/docs/compatibility.md).
+PYN is free and open source (Apache-2.0). If it helps you, you can support its development:
+
+[![Support PYN on Ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/pynlab)
