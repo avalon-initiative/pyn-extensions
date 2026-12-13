@@ -60,8 +60,8 @@ Control `...`) open the workspace's server and repository in the browser.
 
 ## Requirements
 
-- The `pyn` CLI, 0.3.3 or later. The extension checks the version when it starts and says
-  what to update when it is too old.
+- The `pyn` CLI, 0.3.3 or later, from the [pyn releases](https://github.com/avalon-initiative/pyn/releases). The extension
+  checks the version when it starts and says what to update when it is too old.
 - A pyn workspace: sign in once with `pyn login <user> --server https://<your server>` and clone a repository with
   `pyn clone <owner>/<name>`.
 - VS Code 1.90 or later (the Timeline needs 1.145 or later).
@@ -84,6 +84,21 @@ To install a `.vsix` file instead, use Extensions > `...` > Install from VSIX.
 3. Open that folder in VS Code. The pyn provider appears in Source Control, with the Locks and History views below it.
 
 If `pyn` is not on your `PATH`, set `pyn.path` to the CLI's full path.
+
+### Git and pyn in the same folder
+
+If the folder also has a `.git`, Source Control shows both a Git and a pyn section. When you use pyn for that folder, turn
+VS Code's Git support off there, so a commit does not go to the wrong one: open Settings, choose the Workspace tab, search
+for `git.enabled` and clear it. Or put this in the folder's `.vscode/settings.json`:
+
+```json
+{
+  "git.enabled": false
+}
+```
+
+Git stays on in your other folders, and nothing in `.git` changes. If you commit `.vscode/settings.json`, it applies to
+everyone who opens the folder.
 
 ## Settings
 
