@@ -102,3 +102,14 @@ jobs:
       # Trusted Publishing: the Marketplace accepts this repository and workflow file, so no token is stored.
       - name: Publish to the Visual Studio Marketplace
         run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath ../vsix/*.vsix
+
+  announce:
+    needs: [release, marketplace]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.marketplace.result == 'success' }}
+    permissions: {}
+    uses: avalon-initiative/.github/.github/workflows/announce-release.yml@bc29a4e8068850d3ab3a7f6135caf83b2109c64c # main
+    with:
+      product: PYN for VS Code
+      tag-prefix: vscode-v
+    secrets:
+      webhook: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
