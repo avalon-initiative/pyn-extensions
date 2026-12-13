@@ -72,3 +72,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" ./*.vsix --verify-tag --title "VS Code ${GITHUB_REF_NAME#vscode-v}" --notes-file release-notes.md
+
+  marketplace:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: vscode
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix
+          path: vsix
+
+      # Trusted Publishing: the Marketplace accepts this repository and workflow file, so no token is stored.
+      - name: Publish to the Visual Studio Marketplace
+        run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath ../vsix/*.vsix
