@@ -34,6 +34,8 @@ must be outside any git checkout: inside one, `pyn` works on that git repository
 - The first publish of each extension to its store is a separate go; later releases follow the normal release flow.
 - A `vscode-v*` tag attaches the `.vsix` to a GitHub release and publishes it to the Visual Studio Marketplace, through
   Trusted Publishing (no stored token). The Marketplace trusts the workflow by name: renaming `vscode-publish.yml` breaks it.
+- The release is then posted to the Discord releases channel. The post opens with the version's changelog section, so start
+  that section with one or two sentences for users and put the list below them.
 
 ## Issues and pull requests
 
