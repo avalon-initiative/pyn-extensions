@@ -2,7 +2,7 @@
   "name": "pyn",
   "displayName": "PYN",
   "description": "Version control for code and art: merge what can be merged, lock what shouldn't be. Source control, file locks and history for PYN.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "avalon-initiative",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
@@ -70,13 +70,11 @@
           "type": "string",
           "enum": [
             "locked",
-            "all",
             "none"
           ],
           "default": "locked",
           "enumDescriptions": [
             "Colour the names of locked files (yours and others').",
-            "Also colour shared and free exclusive files.",
             "Leave names to the change colours only."
           ],
           "description": "Colour file names in the explorer by lock state. A local change's colour always wins."
@@ -109,20 +107,20 @@
         "id": "pyn.sharedForeground",
         "description": "Icon colour for shared (mergeable) files.",
         "defaults": {
-          "dark": "#73C991",
-          "light": "#2D883E",
-          "highContrast": "#73C991",
-          "highContrastLight": "#2D883E"
+          "dark": "icon.foreground",
+          "light": "icon.foreground",
+          "highContrast": "icon.foreground",
+          "highContrastLight": "icon.foreground"
         }
       },
       {
         "id": "pyn.exclusiveForeground",
         "description": "Icon colour for exclusive files nobody holds.",
         "defaults": {
-          "dark": "#E2C08D",
-          "light": "#895503",
-          "highContrast": "#E2C08D",
-          "highContrastLight": "#895503"
+          "dark": "icon.foreground",
+          "light": "icon.foreground",
+          "highContrast": "icon.foreground",
+          "highContrastLight": "icon.foreground"
         }
       },
       {
@@ -139,10 +137,10 @@
         "id": "pyn.lockedByOthersForeground",
         "description": "Icon colour for exclusive files someone else holds.",
         "defaults": {
-          "dark": "#F48771",
-          "light": "#B42318",
-          "highContrast": "#F48771",
-          "highContrastLight": "#B42318"
+          "dark": "#B180D7",
+          "light": "#652D90",
+          "highContrast": "#B180D7",
+          "highContrastLight": "#652D90"
         }
       }
     ],

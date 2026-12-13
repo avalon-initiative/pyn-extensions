@@ -346,3 +346,8 @@ export class Generation {
     this.n++;
   }
 }
+
+// Only a held lock has a colour of its own: the others would read as VS Code's change colours.
+export function isHeld(lock: PathState['lock']): boolean {
+  return lock === 'mine' || lock === 'other';
+}

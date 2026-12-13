@@ -12,6 +12,7 @@ import {
   expiringText,
   renewText,
   hasConflictMarkers,
+  isHeld,
   lockGroups,
   lockHolderText,
   needsResolvePaths,
@@ -272,4 +273,8 @@ test('only the newest run of a generation stays current', () => {
   assert.equal(second(), true);
   gen.cancel();
   assert.equal(second(), false);
+});
+
+test('only a held lock has a colour', () => {
+  assert.deepEqual((['shared', 'free', 'mine', 'other'] as const).filter(isHeld), ['mine', 'other']);
 });

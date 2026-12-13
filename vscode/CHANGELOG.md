@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+Lock colours no longer look like edits or errors.
+
+- A file locked by someone else is purple instead of red. Shared files and files free to lock have no colour, so the usual
+  orange and green only ever mean a changed or new file.
+- The `all` value of `pyn.explorer.labelColors` is gone; a saved `all` works like `locked`.
+- New screenshots, and a clearer support link.
+
 ## 0.1.1
 
 - New README with screenshots, a quick start, troubleshooting, and how to use PYN in a folder that also has Git.
