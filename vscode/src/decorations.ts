@@ -1,9 +1,8 @@
 import * as vscode from 'vscode';
-import { ChangeKind, PathState } from './model';
+import { ChangeKind, isHeld, PathState } from './model';
 import { Repository } from './repository';
 
 type Style = 'icons' | 'letters' | 'off';
-type LabelColors = 'locked' | 'all' | 'none';
 
 // Each state has its own shape as well as colour, so it reads without colour vision.
 export const ICON: Record<PathState['lock'], [string, string]> = {
@@ -36,11 +35,6 @@ export function describe(state: PathState): string {
   }
 }
 
-function colorsLabel(lock: PathState['lock'], labels: LabelColors): boolean {
-  if (labels === 'all') return true;
-  return labels === 'locked' && (lock === 'mine' || lock === 'other');
-}
-
 export class Decorations implements vscode.FileDecorationProvider, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<vscode.Uri[] | undefined>();
   readonly onDidChangeFileDecorations = this.emitter.event;
@@ -61,14 +55,14 @@ export class Decorations implements vscode.FileDecorationProvider, vscode.Dispos
     if (!repo || rel === undefined) return undefined;
     const config = vscode.workspace.getConfiguration('pyn');
     const style = config.get<Style>('explorer.badges', 'letters');
-    const labels = config.get<LabelColors>('explorer.labelColors', 'locked');
+    const labels = config.get<string>('explorer.labelColors', 'locked');
     const state = repo.stateOf(rel);
     const change = repo.letterOf(rel);
     const color = state?.needsResolve
       ? new vscode.ThemeColor(CHANGE_COLOR.conflict)
       : change
         ? new vscode.ThemeColor(CHANGE_COLOR[change.kind])
-        : state && colorsLabel(state.lock, labels)
+        : state && labels !== 'none' && isHeld(state.lock)
           ? new vscode.ThemeColor(ICON[state.lock][1])
           : undefined;
     const resolve = state?.needsResolve ? 'Needs resolve: keep mine or take theirs' : '';

@@ -37,6 +37,9 @@ New to PYN? The [documentation](https://docs.pynlab.cloud) covers running a serv
 | `⚿` | Exclusive, locked by you |
 | `■` | Exclusive, locked by someone else |
 
+A locked file's name is blue when you hold the lock and purple when someone else does. A file you have changed keeps VS Code's
+usual change colour, and its badge still shows the lock.
+
 - **Locks view:** every exclusive file, grouped as Locked by You, Locked by Others and Up for Grabs. Changes arrive live.
 - **Lock when you need it:** opening a free exclusive file offers to lock it, and so does pushing a change to one you have not
   locked. Lock and Unlock are also on the explorer and editor tab menus.
@@ -80,7 +83,7 @@ everyone who opens the folder.
 | --- | --- | --- |
 | `pyn.path` | `pyn` | The `pyn` CLI: a command on your `PATH`, or a full path. |
 | `pyn.explorer.badges` | `letters` | `letters` for a symbol per lock state, or `off`. |
-| `pyn.explorer.labelColors` | `locked` | Colour file names by lock state: `locked`, `all` (as in the screenshots) or `none`. |
+| `pyn.explorer.labelColors` | `locked` | Colour the names of locked files: `locked`, or `none`. |
 | `pyn.refreshInterval` | `60` | Seconds between background refreshes; `0` turns them off. Lock changes arrive live either way. |
 | `pyn.promptToLock` | `true` | Offer to lock a free exclusive file when you open it. |
 | `pyn.smartCommit` | `false` | Commit all changes when nothing is staged, without asking. |

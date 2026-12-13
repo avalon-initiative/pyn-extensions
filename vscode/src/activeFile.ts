@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { ICON, describe } from './decorations';
-import { PathState } from './model';
+import { isHeld, PathState } from './model';
 import { Repository } from './repository';
 
 const COMMAND: Record<PathState['lock'], string | undefined> = {
@@ -47,7 +47,7 @@ export class ActiveFileStatus implements vscode.Disposable {
             ? 'Locked by you'
             : `Locked by ${state.owner}`;
     this.item.text = `$(${icon}) ${text}`;
-    this.item.color = new vscode.ThemeColor(color);
+    this.item.color = isHeld(state.lock) ? new vscode.ThemeColor(color) : undefined;
     this.item.tooltip = `${describe(state)}. ${ACTION[state.lock]}`.trim();
     const command = COMMAND[state.lock];
     this.item.command = command ? { command, title: text, arguments: [uri] } : undefined;
