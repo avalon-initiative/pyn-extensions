@@ -16,4 +16,4 @@
 - Keep the editor responsive: run pyn commands off the main thread and cache status between refreshes.
 - Follow the editor's accessibility conventions (keyboard access, readable contrast, no information by colour alone).
 
-The detailed behaviour every extension shares is written down in `shared/specifications/`.
+The detailed behaviour every extension shares is in the [behaviour specification](../shared/specifications/behaviour.md).

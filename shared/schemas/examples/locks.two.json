@@ -1,0 +1,27 @@
+{
+  "locks": [
+    {
+      "acquired_at": "2030-01-01T12:00:00Z",
+      "expires_at": "2030-01-01T20:00:00Z",
+      "identity": {
+        "avatar_url": null,
+        "display_name": null,
+        "user": "bob"
+      },
+      "owner": "bob",
+      "path": "art/enemy.png"
+    },
+    {
+      "acquired_at": "2030-01-01T12:00:00Z",
+      "expires_at": "2030-01-01T20:00:00Z",
+      "identity": {
+        "avatar_url": null,
+        "display_name": null,
+        "user": "alice"
+      },
+      "owner": "alice",
+      "path": "art/hero.png"
+    }
+  ],
+  "version": 1
+}

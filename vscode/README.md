@@ -60,7 +60,7 @@ Control `...`) open the workspace's server and repository in the browser.
 
 ## Requirements
 
-- The `pyn` CLI, newer than 0.3.1 (the next pyn release or later). The extension checks the version when it starts and says
+- The `pyn` CLI, 0.3.3 or later. The extension checks the version when it starts and says
   what to update when it is too old.
 - A pyn workspace: sign in once with `pyn login <user> --server https://<your server>` and clone a repository with
   `pyn clone <owner>/<name>`.
@@ -69,6 +69,12 @@ Control `...`) open the workspace's server and repository in the browser.
 Every action runs the `pyn` CLI in the workspace, so sign-in, server and repository come from your existing `pyn login` and
 workspace. The server stays the only authority for locks and policy. `pyn: Show Output` shows every CLI call the extension
 made.
+
+## Install
+
+Download `pyn-<version>.vsix` from the `vscode-v<version>` release on
+[GitHub](https://github.com/avalon-initiative/pyn-extensions/releases), then run `code --install-extension pyn-<version>.vsix`
+or use Extensions > `...` > Install from VSIX. The extension is not listed in any extension store.
 
 ## Getting started
 
@@ -107,7 +113,7 @@ cd vscode
 npm ci
 npm test          # compile and run the unit tests (node:test)
 npm run watch     # rebuild the development bundle on change (reload the development host with Ctrl+R)
-npm run package   # build the .vsix
+npm run package   # build the .vsix (pyn-<version>.vsix)
 ```
 
 Open the `vscode/` folder in VS Code and press F5 (Run pyn extension). It builds a development bundle in `.dev/` whose

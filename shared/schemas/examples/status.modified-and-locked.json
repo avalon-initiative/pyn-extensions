@@ -1,0 +1,61 @@
+{
+  "branch": "main",
+  "collisions": [],
+  "counts": {
+    "ahead": 0,
+    "behind": 0,
+    "blocked_by_lock": 0,
+    "locked_by_others": 1,
+    "locked_by_you": 1,
+    "modified": 1,
+    "needs_lock": 0,
+    "needs_resolve": 0,
+    "new": 0,
+    "staged": 0,
+    "unmerged": 0,
+    "untracked": 0
+  },
+  "detached": false,
+  "exclusive_read_only": true,
+  "files": [
+    {
+      "lock": {
+        "acquired_at": "2030-01-01T12:00:00Z",
+        "expires_at": "2030-01-01T20:00:00Z",
+        "mine": false,
+        "owner": "bob"
+      },
+      "mode": "exclusive",
+      "path": "art/enemy.png",
+      "revision": 1,
+      "staged": "-",
+      "states": []
+    },
+    {
+      "lock": {
+        "acquired_at": "2030-01-01T12:00:00Z",
+        "expires_at": "2030-01-01T20:00:00Z",
+        "mine": true,
+        "owner": "alice"
+      },
+      "mode": "exclusive",
+      "path": "art/hero.png",
+      "revision": 1,
+      "staged": "-",
+      "states": []
+    },
+    {
+      "lock": null,
+      "mode": "shared",
+      "path": "scripts/player.gd",
+      "revision": 1,
+      "staged": "-",
+      "states": [
+        "modified"
+      ]
+    }
+  ],
+  "head": "487b0baba72c70ad3b57c4359b21cfd252a76463a52571d8b389dd49174255be",
+  "unpublished_commits": 0,
+  "version": 1
+}

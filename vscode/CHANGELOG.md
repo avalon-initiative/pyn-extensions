@@ -25,4 +25,5 @@ First release.
 - Files edited on an older revision: locking one offers Keep Mine, Take Theirs (revealing the set-aside copy) or Later, and
   such files show "needs resolve" until one side is kept.
 - Open File and Open Repository in the web app, and Show Lock Holder.
-- Needs a pyn CLI newer than 0.3.1 (the next pyn release), checked at start with a message saying what to update.
+- Distributed as a `.vsix` attached to the GitHub release; no extension store listing.
+- Needs pyn CLI 0.3.3 or later, checked at start with a message saying what to update.

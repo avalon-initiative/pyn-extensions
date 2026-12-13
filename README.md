@@ -10,16 +10,24 @@ can be maintained and released alone.
 
 | Extension | Directory | Release tag | Channel | Status |
 | --- | --- | --- | --- | --- |
-| VS Code | [`vscode/`](vscode/) | `vscode-v<version>` | VS Code Marketplace, Open VSX | in development (run from source) |
-| Godot | [`godot/`](godot/) | `godot-v<version>` | Godot Asset Library | planned (first) |
+| VS Code | [`vscode/`](vscode/) | `vscode-v<version>` | `.vsix` on a GitHub release | in development (run from source) |
+| Godot | [`godot/`](godot/) | `godot-v<version>` | Godot Asset Library | early: lists locks, help wanted |
 | Unreal Engine | [`unreal/`](unreal/) | `unreal-v<version>` | Fab | planned |
 | Unity | [`unity/`](unity/) | `unity-v<version>` | Unity package registry | planned |
 | Blender | [`blender/`](blender/) | `blender-v<version>` | Blender Extensions | planned |
 
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): build or improve an extension. Start here.
+- [`docs/new-extension.md`](docs/new-extension.md): add an editor or engine that is not listed.
 - [`shared/`](shared/): specifications, schemas and documentation every extension uses.
 - [`docs/extension-development.md`](docs/extension-development.md): layout, versions, tags and releases.
 - [`docs/integration-guidelines.md`](docs/integration-guidelines.md): how an extension talks to pyn and behaves for users.
 - [`docs/compatibility.md`](docs/compatibility.md): which pyn versions each extension supports.
+
+## Contributing
+
+Not sure where to start? The [PYN Contributor Board](https://github.com/orgs/avalon-initiative/projects/4) lists the open work across all public PYN
+repositories. Begin with its [good first issues](https://github.com/orgs/avalon-initiative/projects/4/views/1), and comment `/claim` on an issue to reserve it.
+Ask questions in [Discussions](https://github.com/orgs/avalon-initiative/discussions) or on [Discord](https://discord.gg/FFDsFw9F4g).
 
 ## License
 

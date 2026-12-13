@@ -7,7 +7,7 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const dev = process.argv.includes('--dev');
 const outdir = dev ? '.dev' : 'dist';
 
-// The development manifest adds icon badges, which need the proposed codiconDecoration API the stores refuse.
+// The development manifest adds icon badges, which need the proposed codiconDecoration API, which a released extension cannot use.
 if (dev) {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
   pkg.main = './extension.js';
