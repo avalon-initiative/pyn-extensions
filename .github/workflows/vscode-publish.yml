@@ -42,13 +42,18 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Release notes from the changelog
+        run: sh scripts/release-notes.sh "${GITHUB_REF_NAME#vscode-v}" > release-notes.md
+
       - name: Package
         run: npm run package
 
       - uses: actions/upload-artifact@v7
         with:
           name: vsix
-          path: vscode/*.vsix
+          path: |
+            vscode/*.vsix
+            vscode/release-notes.md
           if-no-files-found: error
 
   release:
@@ -66,4 +71,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" ./*.vsix --verify-tag --title "VS Code ${GITHUB_REF_NAME#vscode-v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" ./*.vsix --verify-tag --title "VS Code ${GITHUB_REF_NAME#vscode-v}" --notes-file release-notes.md

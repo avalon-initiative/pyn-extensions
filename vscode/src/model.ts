@@ -314,15 +314,35 @@ export function amendSupported(code: number, stderr: string): boolean {
   return code === 129 && !/applies to a git repository|unexpected argument/.test(stderr);
 }
 
-// The first release with `branch --json` and `log --json`.
+// The oldest supported full release; 0.3.2-testing already has `branch --json` and `log --json`, but is a test build.
 export const CLI_MINIMUM = '0.3.3';
 
 // Reads `pyn --version` ("pyn 0.3.3"); a pre-release suffix counts as its release.
 export function cliVersionProblem(stdout: string): string | undefined {
-  const found = /\d+\.\d+\.\d+/.exec(stdout)?.[0];
+  const found = /^\s*pyn (\d+\.\d+\.\d+)/.exec(stdout)?.[1];
   const need = `pyn for VS Code needs pyn CLI ${CLI_MINIMUM} or later`;
   if (!found) return `${need}, and could not read the version of the one it found. Check pyn.path in settings.`;
   const [a, b] = [found, CLI_MINIMUM].map((v) => v.split('.').map(Number));
   const cmp = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
   return cmp >= 0 ? undefined : `${need} (found ${found}). Update the CLI, or set pyn.path to a newer one.`;
+}
+
+// A spawn failure other than a missing binary (EACCES when pyn.path is a directory, for one).
+export function spawnProblem(bin: string, e: unknown): string {
+  const code = (e as NodeJS.ErrnoException | undefined)?.code;
+  return `Could not run the pyn CLI at "${bin}"${code ? ` (${code})` : ''}. Set pyn.path in settings to the pyn executable.`;
+}
+
+// Hands out tokens for runs of an async operation; only the newest run's token stays current.
+export class Generation {
+  private n = 0;
+
+  next(): () => boolean {
+    const mine = ++this.n;
+    return () => mine === this.n;
+  }
+
+  cancel(): void {
+    this.n++;
+  }
 }

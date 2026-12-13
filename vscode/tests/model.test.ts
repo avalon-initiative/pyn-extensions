@@ -6,6 +6,8 @@ import {
   canRenew,
   changesOf,
   cliVersionProblem,
+  Generation,
+  spawnProblem,
   expiringOf,
   expiringText,
   renewText,
@@ -243,11 +245,31 @@ test('amend is supported unless the probe is refused for a pyn server or the fla
   assert.equal(amendSupported(128, 'fatal: not in a pyn workspace'), false);
 });
 
-test('the CLI must be at least the first release with branch and log JSON', () => {
+test('the CLI must be at least the oldest supported full release', () => {
   assert.equal(cliVersionProblem('pyn 0.3.3\n'), undefined);
   assert.equal(cliVersionProblem('pyn 0.4.0-alpha'), undefined);
   assert.equal(cliVersionProblem('pyn 1.0.0'), undefined);
   assert.match(cliVersionProblem('pyn 0.3.2\n') ?? '', /0\.3\.3 or later \(found 0\.3\.2\)/);
   assert.match(cliVersionProblem('pyn 0.2.10') ?? '', /found 0\.2\.10/);
   assert.match(cliVersionProblem('') ?? '', /could not read the version/);
+  assert.match(cliVersionProblem('Python 3.12.1\n') ?? '', /could not read the version/);
+});
+
+test('a spawn failure names pyn.path', () => {
+  const e = Object.assign(new Error('spawn /tmp EACCES'), { code: 'EACCES' });
+  const text = spawnProblem('/tmp', e);
+  assert.match(text, /"\/tmp" \(EACCES\)/);
+  assert.match(text, /pyn\.path/);
+  assert.doesNotMatch(text, /spawn/);
+});
+
+test('only the newest run of a generation stays current', () => {
+  const gen = new Generation();
+  const first = gen.next();
+  assert.equal(first(), true);
+  const second = gen.next();
+  assert.equal(first(), false);
+  assert.equal(second(), true);
+  gen.cancel();
+  assert.equal(second(), false);
 });

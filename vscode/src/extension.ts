@@ -13,12 +13,14 @@ import { BranchDoc, branchName, branchNameError, branchPicks, checkoutArgs, refL
 import {
   amendArgs,
   cliVersionProblem,
+  Generation,
   hasConflictMarkers,
   lockHolderText,
   needsResolvePaths,
   needsResolveText,
   pushHistory,
   renewText,
+  spawnProblem,
   webUrl,
 } from './model';
 
@@ -31,6 +33,8 @@ export interface PynApi {
   history: HistoryView;
   timeline: PynTimeline;
 }
+
+const openRuns = new Generation();
 
 export async function activate(context: vscode.ExtensionContext): Promise<PynApi> {
   const output = vscode.window.createOutputChannel('pyn', { log: true });
@@ -66,7 +70,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     output.info('File history in the Timeline needs VS Code 1.145 or later.');
   }
 
-  const open = async () => {
+  const open = async (): Promise<void> => {
+    const current = openRuns.next();
     repos.forEach((r) => r.dispose());
     repos = [];
     const roots = new Set<string>();
@@ -75,20 +80,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (root) roots.add(root);
     }
     const problem = roots.size ? await cliProblem([...roots][0]) : undefined;
+    if (!current()) return;
     if (problem) {
       output.error(problem);
-      void vscode.window.showErrorMessage(problem);
+      void vscode.window.showErrorMessage(problem, 'Retry').then((pick) => {
+        if (pick === 'Retry') void open();
+      });
       roots.clear();
     }
+    const started: Repository[] = [];
     for (const root of roots) {
       const repo = new Repository(root, path.basename(root), cli);
       try {
         await repo.start();
       } catch (e) {
         repo.dispose();
+        if (!current()) break;
         output.warn(`${root}: ${message(e)}`);
         if (e instanceof PynError && e.code === 'not_found') void vscode.window.showErrorMessage(e.message);
         continue;
+      }
+      if (!current()) {
+        repo.dispose();
+        break;
       }
       repo.onDidChange(() => {
         decorations.refresh();
@@ -97,8 +111,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         timeline.update();
       });
       repo.onDidChangeHistory(() => historyView.refresh());
-      repos.push(repo);
+      started.push(repo);
+      repos = started;
     }
+    if (!current()) return;
     await vscode.commands.executeCommand('setContext', 'pyn.active', repos.length > 0);
     await vscode.commands.executeCommand('setContext', 'pyn.history', repos.some((r) => r.history));
     await vscode.commands.executeCommand('setContext', 'pyn.resolve', repos.some((r) => r.resolve));
@@ -114,7 +130,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     try {
       return cliVersionProblem((await cli.run(cwd, ['--version'])).stdout);
     } catch (e) {
-      return message(e);
+      return e instanceof PynError ? message(e) : spawnProblem(vscode.workspace.getConfiguration('pyn').get<string>('path', 'pyn'), e);
     }
   };
 
@@ -754,6 +770,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
 }
 
 export function deactivate(): void {
+  openRuns.cancel();
   repos.forEach((r) => r.dispose());
   repos = [];
 }
