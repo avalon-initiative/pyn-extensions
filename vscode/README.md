@@ -72,9 +72,10 @@ made.
 
 ## Install
 
-Download `pyn-<version>.vsix` from the `vscode-v<version>` release on
-[GitHub](https://github.com/avalon-initiative/pyn-extensions/releases), then run `code --install-extension pyn-<version>.vsix`
-or use Extensions > `...` > Install from VSIX. The extension is not listed in any extension store.
+Install it from the Visual Studio Marketplace: search for `pyn` in the Extensions view, or run
+`code --install-extension avalon-initiative.pyn`.
+
+To install a `.vsix` file instead, use Extensions > `...` > Install from VSIX.
 
 ## Getting started
 

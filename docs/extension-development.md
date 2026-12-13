@@ -32,7 +32,7 @@ must be outside any git checkout: inside one, `pyn` works on that git repository
   directory or `shared/` changes. A change to one extension never triggers another's checks or release.
 - Releasing one extension never requires releasing another, and extensions never need matching versions with each other.
 - The first publish of each extension to its store is a separate go; later releases follow the normal release flow.
-- VS Code releases are a `.vsix` attached to the GitHub release for the tag; nothing is published to an extension store yet.
+- A `vscode-v*` tag attaches the `.vsix` to a GitHub release. The Visual Studio Marketplace gets the same version by hand.
 
 ## Issues and pull requests
 
