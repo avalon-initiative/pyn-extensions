@@ -113,4 +113,4 @@ itself.
 
 PYN is free and open source (Apache-2.0). If it helps you, you can support its development:
 
-[![Support PYN on Ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/pynlab)
+[![Support the effort on Ko-fi](https://img.shields.io/badge/Support_the_effort-on_Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/pynlab)
