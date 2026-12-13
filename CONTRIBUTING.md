@@ -43,7 +43,7 @@ on it. For anything larger, or an extension that has not been started, open an i
 ## Open a pull request
 
 - Title: `[#<issue>] - <short description>`, with `Closes #<issue>` in the body.
-- Sign your commits.
+- Signing your commits is encouraged, not required: it lets people check that a commit really is yours.
 - Run `make check` and your extension's tests, and add tests for what you change.
 
 Branching, review and conduct follow the
