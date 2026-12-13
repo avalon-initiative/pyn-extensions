@@ -45,7 +45,11 @@ export class Decorations implements vscode.FileDecorationProvider, vscode.Dispos
   private readonly emitter = new vscode.EventEmitter<vscode.Uri[] | undefined>();
   readonly onDidChangeFileDecorations = this.emitter.event;
 
-  constructor(private readonly repos: () => Repository[]) {}
+  // Icon badges need the proposed codiconDecoration API, enabled in development builds only.
+  constructor(
+    private readonly repos: () => Repository[],
+    private readonly iconBadges: boolean,
+  ) {}
 
   refresh(): void {
     this.emitter.fire(undefined);
@@ -56,7 +60,7 @@ export class Decorations implements vscode.FileDecorationProvider, vscode.Dispos
     const rel = repo?.relative(uri);
     if (!repo || rel === undefined) return undefined;
     const config = vscode.workspace.getConfiguration('pyn');
-    const style = config.get<Style>('explorer.badges', 'icons');
+    const style = config.get<Style>('explorer.badges', 'letters');
     const labels = config.get<LabelColors>('explorer.labelColors', 'locked');
     const state = repo.stateOf(rel);
     const change = repo.letterOf(rel);
@@ -72,12 +76,12 @@ export class Decorations implements vscode.FileDecorationProvider, vscode.Dispos
     if (!state || style === 'off') {
       return change ? new vscode.FileDecoration(change.letter, tips, color) : undefined;
     }
-    if (style === 'letters') {
+    if (style === 'letters' || !this.iconBadges) {
       const badge = change ? `${change.letter}${SYMBOL[state.lock]}` : SYMBOL[state.lock];
       return new vscode.FileDecoration(badge, tips, color);
     }
     const [id, iconColor] = ICON[state.lock];
-    // An icon badge (proposed codiconDecoration API) takes its own colour; the label keeps the change colour.
+    // An icon badge takes its own colour; the label keeps the change colour.
     const icon = new vscode.ThemeIcon(id, new vscode.ThemeColor(iconColor));
     return new vscode.FileDecoration(icon as unknown as string, tips, color);
   }

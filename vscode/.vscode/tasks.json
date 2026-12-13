@@ -3,10 +3,10 @@
   "tasks": [
     {
       "type": "npm",
-      "script": "compile",
+      "script": "dev",
       "group": "build",
-      "problemMatcher": "$tsc",
-      "label": "npm: compile"
+      "problemMatcher": [],
+      "label": "npm: dev"
     }
   ]
 }
