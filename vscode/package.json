@@ -1,8 +1,8 @@
 {
   "name": "pyn",
   "displayName": "PYN",
-  "description": "Source control, locks and exclusive paths for pyn repositories.",
-  "version": "0.1.0",
+  "description": "Version control for code and art: merge what can be merged, lock what shouldn't be. Source control, file locks and history for PYN.",
+  "version": "0.1.1",
   "publisher": "avalon-initiative",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
@@ -13,6 +13,10 @@
   "homepage": "https://github.com/avalon-initiative/pyn-extensions/tree/main/vscode#readme",
   "bugs": {
     "url": "https://github.com/avalon-initiative/pyn-extensions/issues"
+  },
+  "qna": "https://discord.gg/FFDsFw9F4g",
+  "sponsor": {
+    "url": "https://ko-fi.com/pynlab"
   },
   "repository": {
     "type": "git",

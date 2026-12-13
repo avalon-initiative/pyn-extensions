@@ -10,7 +10,7 @@ can be maintained and released alone.
 
 | Extension | Directory | Release tag | Channel | Status |
 | --- | --- | --- | --- | --- |
-| VS Code | [`vscode/`](vscode/) | `vscode-v<version>` | Visual Studio Marketplace, `.vsix` on a GitHub release | 0.1.0 |
+| VS Code | [`vscode/`](vscode/) | `vscode-v<version>` | Visual Studio Marketplace, `.vsix` on a GitHub release | released |
 | Godot | [`godot/`](godot/) | `godot-v<version>` | Godot Asset Library | early: lists locks, help wanted |
 | Unreal Engine | [`unreal/`](unreal/) | `unreal-v<version>` | Fab | planned |
 | Unity | [`unity/`](unity/) | `unity-v<version>` | Unity package registry | planned |

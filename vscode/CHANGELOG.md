@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- New README with screenshots, a quick start, troubleshooting, and how to use PYN in a folder that also has Git.
+- Links to Discord and Ko-fi on the Marketplace page.
+
 ## 0.1.0
 
 First release.
