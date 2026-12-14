@@ -1,6 +1,6 @@
 # PYN for VS Code
 
-**Merge what can be merged. Lock what shouldn't be.**
+**Version control, evolved.** Merge freely. Lock deliberately.
 
 [PYN](https://github.com/avalon-initiative/pyn) is version control for projects that mix code with files nobody can merge.
 Code and text work the way you know from Git. Art, levels, audio and other binaries are exclusive: one person holds the lock,

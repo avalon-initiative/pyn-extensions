@@ -1,7 +1,7 @@
 {
   "name": "pyn",
   "displayName": "PYN",
-  "description": "Version control for code and art: merge what can be merged, lock what shouldn't be. Source control, file locks and history for PYN.",
+  "description": "Version control for code and art: merge freely, lock deliberately. Source control, file locks and history for PYN.",
   "version": "0.1.2",
   "publisher": "avalon-initiative",
   "license": "Apache-2.0",
