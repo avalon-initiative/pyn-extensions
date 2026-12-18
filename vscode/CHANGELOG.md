@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.1
+
+Teamwork on one branch no longer needs a terminal: Pull is here, and Sync works when you and a teammate both have commits.
+It also closes two ways to push something by mistake, so updating is recommended.
+
+New:
+
+- **Pull** in the Source Control menu and the command palette merges what a teammate pushed with your commits.
+- **Sync** pulls and then pushes when both sides have commits. Files that conflict stop it: resolve them in Merge Changes,
+  stage them, commit, and Sync again. Nothing is pushed before that.
+- A push that is refused because a teammate was first offers **Pull and Push**.
+- **Abort Merge** gives up a pull that conflicts. It refuses when that would lose edits you made since, and names the files.
+- Committing a merge with an empty message uses the one pyn writes.
+
+Safer:
+
+- Stage All asks before it stages a file that still has conflict markers, as Stage does.
+- Pull, Update and Sync stop when a file you have not added is also on the server with other content. Before, the file was
+  skipped without a word and your next push replaced your teammate's.
+- Commit names the files that still conflict instead of saying there is nothing to commit.
+
 ## 0.2.0
 
 Branches, unpublished commits and repositories with no server now work the way you would expect, and several ways to lose an

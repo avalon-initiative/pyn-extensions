@@ -16,7 +16,7 @@ npm run package   # build the .vsix (pyn-<version>.vsix)
 version, with its own user-data and extensions folders; your installed `code` is never touched), loads the bundled extension
 and runs the flows in `vscode/host/suite/` against the dev server: activation and groups, every contributed command, lock,
 unlock and the refusal on a file bob holds, stage, commit, push, incoming changes, undo and amend, publishing a new branch,
-and Sync. Each run clones fresh workspaces for alice and bob. Modal dialogs are stubbed on `vscode.window`; assertions read
+Sync, Pull, a conflict resolved in the editor and a refused push. Each run clones fresh workspaces for alice and bob. Modal dialogs are stubbed on `vscode.window`; assertions read
 the repository's groups and the CLI, not mocks.
 
 ```bash
