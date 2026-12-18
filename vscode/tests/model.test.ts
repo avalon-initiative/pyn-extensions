@@ -1,6 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
+  acceptText,
+  addArgs,
+  branchChangeText,
+  editedSinceMerge,
+  literal,
+  nothingToPublishText,
+  stillWaitingText,
+  unstageArgs,
   amendArgs,
   commitArgs,
   hasOwnCommits,
@@ -328,7 +336,8 @@ test('a branch has something to publish unless the CLI counts none', () => {
 });
 
 test('the timeout text names the server', () => {
-  assert.match(timeoutText('https://pyn.example'), /^The pyn server at https:\/\/pyn\.example is not answering/);
+  assert.match(timeoutText('https://pyn.example'), /^The pyn server at https:\/\/pyn\.example is not answering\./);
+  assert.doesNotMatch(timeoutText(''), /\d+ s/);
   assert.match(timeoutText(''), /^The pyn server is not answering/);
 });
 
@@ -349,4 +358,39 @@ test('a lock tooltip puts holder and path through appendText only', () => {
   lockTooltip({ appendMarkdown: (v) => markdown.push(v), appendText: (v) => text.push(v) }, state, true, () => 'Dec 1');
   assert.ok(!markdown.join('').includes('evil.example'));
   assert.deepEqual(text, [state.path, state.owner, 'Dec 1']);
+});
+
+test('a file name is passed to add and restore as a literal, never as a pattern', () => {
+  assert.equal(literal('tex[1].txt'), ':(literal)tex[1].txt');
+  assert.deepEqual(addArgs(['tex[1].txt', 'we*rd.txt']), ['add', '--', ':(literal)tex[1].txt', ':(literal)we*rd.txt']);
+  assert.deepEqual(unstageArgs(['a b.txt']), ['restore', '--staged', '--', ':(literal)a b.txt']);
+});
+
+test('a changed branch is asked about with both names, and only then', () => {
+  assert.equal(branchChangeText('main', 'main', 'Push?'), undefined);
+  assert.equal(branchChangeText(undefined, 'main', 'Push?'), undefined, 'a CLI that names no branch cannot tell');
+  assert.equal(branchChangeText('main', 'feature', 'Publish "feature" instead?'), 'The branch was "main" when you started, and is "feature" now. Publish "feature" instead?');
+  assert.match(branchChangeText('main', null, 'Commit?', 'game') ?? '', /^The branch in game was "main" when you started, and is a detached HEAD now\./);
+});
+
+test('a new branch with no commit says there is nothing to publish', () => {
+  assert.equal(nothingToPublishText('wip'), 'There is nothing to publish: "wip" has no commit of its own yet.');
+});
+
+test('the text for a server that stays silent', () => {
+  assert.match(stillWaitingText('https://pyn.example', 'push'), /^The pyn server at https:\/\/pyn\.example is not answering\. pyn push is still waiting/);
+});
+
+test('Accept asks about edited files by name and always confirms the All forms', () => {
+  assert.equal(acceptText('Current', ['a.txt'], [], false), undefined);
+  assert.match(acceptText('Current', ['a.txt'], ['a.txt'], false) ?? '', /^Accept Current replaces a\.txt with your side of the merge\. a\.txt has been changed since the merge/);
+  assert.match(acceptText('Incoming', ['a', 'b'], [], true) ?? '', /^Accept All Incoming replaces 2 files with the incoming side of the merge\. Replace\?$/);
+  assert.match(acceptText('Incoming', ['a', 'b', 'c', 'd', 'e', 'f', 'g'], ['a', 'b', 'c', 'd', 'e', 'f', 'g'], true) ?? '', /a, b, c, d, e and 2 more have been changed/);
+});
+
+test('a merged file counts as edited when its content changed or its conflict markers are gone', () => {
+  assert.equal(editedSinceMerge('h1', 'h1', true), false);
+  assert.equal(editedSinceMerge('h2', 'h1', true), true, 'edited, markers still there');
+  assert.equal(editedSinceMerge('h1', 'h1', false), true, 'markers removed');
+  assert.equal(editedSinceMerge('h1', undefined, true), false, 'no baseline, markers there');
 });

@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { BASE_SCHEME, BaseContentProvider, COMMIT_SCHEME, CommitContentProvider, commitUri } from './base';
 import { Cli, PynError } from './cli';
+import type { Watch } from './watchdog';
 import { Decorations, describe } from './decorations';
 import { LocksView } from './locksView';
 import { ActiveFileStatus } from './activeFile';
@@ -11,7 +12,14 @@ import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
 import { BranchDoc, branchName, branchNameError, branchPicks, checkoutArgs, publishArgs, refLabel, shortId } from './history';
 import {
+  acceptText,
+  branchWord,
+  addArgs,
   amendArgs,
+  branchChangeText,
+  nothingToPublishText,
+  Seen,
+  unstageArgs,
   cliVersionProblem,
   commitArgs,
   Generation,
@@ -43,6 +51,10 @@ const openRuns = new Generation();
 export async function activate(context: vscode.ExtensionContext): Promise<PynApi> {
   const output = vscode.window.createOutputChannel('pyn', { log: true });
   const cli = new Cli(() => vscode.workspace.getConfiguration('pyn').get<string>('path', 'pyn'), (l) => output.info(l));
+  cli.onStuck = (root, text) => {
+    const where = repos.length > 1 ? `${path.basename(root)}: ` : '';
+    void vscode.window.showWarningMessage(`${where}${text}`);
+  };
   const proposals: string[] = context.extension.packageJSON.enabledApiProposals ?? [];
   const decorations = new Decorations(() => repos, proposals.includes('codiconDecoration'));
   const locksView = new LocksView(() => repos);
@@ -75,6 +87,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     historyTree,
     timeline,
     { dispose: () => repos.forEach((r) => r.dispose()) },
+    { dispose: () => cli.dispose() },
   );
 
   if (vscode.TimelineTriggerKind) {
@@ -104,21 +117,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       roots.clear();
     }
     const started: Repository[] = [];
+    repos = started;
     for (const root of roots) {
       const repo = new Repository(root, path.basename(root), cli);
-      try {
-        await repo.start();
-      } catch (e) {
-        repo.dispose();
-        if (!current()) break;
-        output.warn(`${root}: ${message(e)}`);
-        if (e instanceof PynError && (e.code === 'not_found' || e.code === 'cli_too_old')) void vscode.window.showErrorMessage(e.message);
-        continue;
-      }
-      if (!current()) {
-        repo.dispose();
-        break;
-      }
       repo.onDidChange(() => {
         void setPublishable();
         void setServer();
@@ -128,10 +129,38 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         timeline.update();
       });
       repo.onDidChangeHistory(() => historyView.refresh());
+      repo.onDidStart(() => void setContexts().then(() => historyView.refresh()));
+      repo.onDidFail((e) => void offerRetry(repo, e));
       started.push(repo);
-      repos = started;
+      let why: unknown;
+      try {
+        why = await repo.start();
+      } catch (e) {
+        started.splice(started.indexOf(repo), 1);
+        repo.dispose();
+        if (!current()) break;
+        output.warn(`${root}: ${message(e)}`);
+        if (e instanceof PynError) void vscode.window.showErrorMessage(e.message);
+        continue;
+      }
+      if (!current()) {
+        repo.dispose();
+        break;
+      }
+      if (why) {
+        output.warn(`${root}: ${message(why)}`);
+        repo.fail(why);
+      }
     }
     if (!current()) return;
+    await setContexts();
+    decorations.refresh();
+    locksView.refresh();
+    historyView.refresh();
+    timeline.update();
+  };
+
+  const setContexts = async () => {
     await vscode.commands.executeCommand('setContext', 'pyn.active', repos.length > 0);
     await vscode.commands.executeCommand('setContext', 'pyn.history', repos.some((r) => r.history));
     await vscode.commands.executeCommand('setContext', 'pyn.resolve', repos.some((r) => r.resolve));
@@ -139,10 +168,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await vscode.commands.executeCommand('setContext', 'pyn.amend', repos.some((r) => r.amend));
     await setPublishable();
     await setServer();
-    decorations.refresh();
-    locksView.refresh();
-    historyView.refresh();
-    timeline.update();
+  };
+
+  // A repository that cannot reach its server stays in Source Control; it is told once, and tries again on its own.
+  const offerRetry = async (repo: Repository, e: unknown) => {
+    const where = repos.length > 1 ? `${repo.name}: ` : '';
+    output.warn(`${where}${message(e)}`);
+    const pick = await vscode.window.showErrorMessage(`${where}${message(e)}`, 'Retry');
+    if (pick === 'Retry') await repo.refresh().catch((x) => cli.report(x));
   };
 
   const cliProblem = async (cwd: string): Promise<string | undefined> => {
@@ -199,16 +232,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     return first instanceof Resource ? first.repo : undefined;
   };
 
-  // Local edits to a file (or any file) that are not on disk yet: an open editor with unsaved changes.
+  // Local edits to a file (or any file) that are not on disk yet: an editor or a notebook with unsaved changes.
   const unsaved = (repo: Repository, rel?: string): boolean =>
-    vscode.workspace.textDocuments.some((d) => {
+    [...vscode.workspace.textDocuments, ...vscode.workspace.notebookDocuments].some((d) => {
       const r = d.isDirty ? repo.relative(d.uri) : undefined;
       return r !== undefined && (rel === undefined || r === rel);
     });
 
-  const resources = (arg: unknown, more: unknown): Resource[] => {
-    const list = Array.isArray(more) ? more : [arg];
-    return list.filter((x): x is Resource => x instanceof Resource);
+  // VS Code hands several selected rows to a command as separate arguments, or as a list after the clicked one.
+  const flat = (args: unknown[]): unknown[] => args.flatMap((a) => (Array.isArray(a) ? a : [a]));
+
+  const resources = (...args: unknown[]): Resource[] => {
+    const seen = new Set<Resource>();
+    for (const a of flat(args)) if (a instanceof Resource) seen.add(a);
+    return [...seen];
+  };
+
+  // Every file the arguments name, or the active editor's file when they name none.
+  const targets = (...args: unknown[]): { repo: Repository; rel: string }[] => {
+    const given = flat(args).filter((a) => a !== undefined);
+    const out = new Map<string, { repo: Repository; rel: string }>();
+    for (const a of given.length ? given : [undefined]) {
+      const t = target(a);
+      if (t) out.set(`${t.repo.root}\0${t.rel}`, t);
+    }
+    return [...out.values()];
   };
 
   const guard =
@@ -217,34 +265,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       try {
         await fn(...args);
       } catch (e) {
+        if (e instanceof PynError && e.root) cli.announce(e.root);
         output.error(message(e));
         void vscode.window.showErrorMessage(message(e), 'Show Output').then((pick) => pick && output.show());
       }
     };
 
-  const lock = async (arg?: unknown) => {
-    const t = target(arg);
-    if (!t || !online(t.repo)) return;
-    const state = t.repo.stateOf(t.rel);
-    if (state?.lock === 'shared') {
-      void vscode.window.showInformationMessage(`${t.rel} is shared: it merges and needs no lock.`);
-      return;
-    }
-    try {
-      const doc = await t.repo.lock(t.rel);
-      makeWritable(t.repo.uriOf(t.rel));
-      const until = doc.lock.expires_at ? ` until ${new Date(doc.lock.expires_at).toLocaleString()}` : '';
-      vscode.window.setStatusBarMessage(`$(lock) Locked ${t.rel}${until}`, 5000);
-      if (doc.needs_resolve) await offerResolve(t.repo, [t.rel], needsResolveText(t.rel, doc.needs_resolve));
-    } catch (e) {
-      if (e instanceof PynError && e.code === 'lock_held') {
-        const owner = e.detail?.lock?.owner ?? 'someone else';
-        const pick = await vscode.window.showWarningMessage(`${t.rel} is locked by ${owner}.`, 'Notify Me When Free');
-        if (pick) await vscode.commands.executeCommand('pyn.queue', t.repo.uriOf(t.rel));
-        return;
+  const lock = async (...args: unknown[]) => {
+    const held: { repo: Repository; rel: string; owner: string }[] = [];
+    for (const t of targets(...args)) {
+      if (!online(t.repo)) continue;
+      if (t.repo.stateOf(t.rel)?.lock === 'shared') {
+        void vscode.window.showInformationMessage(`${t.rel} is shared: it merges and needs no lock.`);
+        continue;
       }
-      throw e;
+      try {
+        const doc = await t.repo.lock(t.rel);
+        makeWritable(t.repo.uriOf(t.rel));
+        const until = doc.lock.expires_at ? ` until ${new Date(doc.lock.expires_at).toLocaleString()}` : '';
+        vscode.window.setStatusBarMessage(`$(lock) Locked ${t.rel}${until}`, 5000);
+        if (doc.needs_resolve) await offerResolve(t.repo, [t.rel], needsResolveText(t.rel, doc.needs_resolve));
+      } catch (e) {
+        if (!(e instanceof PynError && e.code === 'lock_held')) throw e;
+        held.push({ ...t, owner: e.detail?.lock?.owner ?? 'someone else' });
+      }
     }
+    if (!held.length) return;
+    const text = held.length === 1 ? `${held[0].rel} is locked by ${held[0].owner}.` : held.map((h) => `${h.rel} is locked by ${h.owner}`).join(', ') + '.';
+    const pick = await vscode.window.showWarningMessage(text, 'Notify Me When Free');
+    if (!pick) return;
+    for (const h of held) h.repo.waiting.add(h.rel);
+    locksView.refresh();
   };
 
   const keep = async (repo: Repository, rel: string, side: 'mine' | 'theirs') => {
@@ -288,9 +339,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     return true;
   };
 
-  const runRefusable = async (repo: Repository, title: string, args: string[]): Promise<boolean> => {
+  const runRefusable = async (repo: Repository, title: string, args: string[], watch?: Watch): Promise<boolean> => {
     try {
-      await withProgress(title, () => repo.cli.exec(repo.root, args));
+      await withProgress(title, () => repo.cli.exec(repo.root, args, undefined, watch));
       return true;
     } catch (e) {
       if (await refusedForResolve(repo, e)) return false;
@@ -300,20 +351,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
 
   const localTime = (iso: string) => new Date(iso).toLocaleString();
 
-  const renew = async (arg?: unknown) => {
-    const t = target(arg);
-    if (!t?.repo.renew || t.repo.serverless) return;
-    try {
-      const doc = await withProgress('Renewing Lock', () => t.repo.renewLocks([t.rel]));
-      vscode.window.setStatusBarMessage(`$(watch) ${renewText(doc, localTime)}`, 5000);
-    } catch (e) {
-      if (e instanceof PynError && e.code === 'lease_limit_reached') {
+  const renew = async (...args: unknown[]) => {
+    for (const t of targets(...args)) {
+      if (!t.repo.renew || t.repo.serverless) continue;
+      try {
+        const doc = await withProgress('Renewing Lock', () => t.repo.renewLocks([t.rel]));
+        vscode.window.setStatusBarMessage(`$(watch) ${renewText(doc, localTime)}`, 5000);
+      } catch (e) {
+        if (!(e instanceof PynError && e.code === 'lease_limit_reached')) throw e;
         void vscode.window.showWarningMessage(
           `${t.rel} is held as long as the policy allows: commit or unlock it before the lease ends.`,
         );
-        return;
       }
-      throw e;
     }
   };
 
@@ -337,11 +386,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   };
 
   // Marked files only: on any other file `lock --keep-mine` would just take the lock.
-  const keepSide = (side: 'mine' | 'theirs') => async (arg: unknown, more: unknown) => {
-    const list = Array.isArray(more) && more.length ? more : [arg];
-    for (const item of list) {
-      const t = target(item);
-      if (!t?.repo.resolve || t.repo.serverless) continue;
+  const keepSide = (side: 'mine' | 'theirs') => async (...args: unknown[]) => {
+    for (const t of targets(...args)) {
+      if (!t.repo.resolve || t.repo.serverless) continue;
       await t.repo.refresh();
       if (t.repo.stateOf(t.rel)?.needsResolve) await keep(t.repo, t.rel, side);
       else void vscode.window.showInformationMessage(`${t.rel} has no changes on an older revision to resolve.`);
@@ -356,6 +403,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (doc.at_limit.length) void vscode.window.showWarningMessage(text);
       else void vscode.window.showInformationMessage(text);
     }
+  };
+
+  // The branch the person saw is the one to act on: when the refresh finds another, both names are asked about.
+  const stillOn = async (repo: Repository, seen: Seen, button: string, question: (now: string) => string): Promise<boolean> => {
+    const now = repo.status.branch;
+    const text = branchChangeText(seen, now, question(branchWord(now)), repos.length > 1 ? repo.name : undefined);
+    return !text || !!(await vscode.window.showWarningMessage(text, { modal: true }, button));
   };
 
   const historyKey = (repo: Repository) => `pyn.messages:${repo.root}`;
@@ -383,9 +437,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   const commit = async (arg?: unknown) => {
     const repo = repoFor(arg);
     if (!repo) return;
+    const seen = repo.status.branch;
     const msg = await askMessage(repo);
     if (!msg) return;
     await repo.refresh();
+    if (!(await stillOn(repo, seen, 'Commit', (b) => `Commit to ${b} instead?`))) return;
     let all = false;
     if (!repo.changes.staged.length) {
       if (!repo.changes.working.length) {
@@ -408,7 +464,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     if (!(await runRefusable(repo, 'Committing', commitArgs(msg, all)))) return;
     await committed(repo, msg);
     if (pushesAfterCommit(vscode.workspace.getConfiguration('pyn').get<boolean>('pushAfterCommit', false), repo.serverless)) {
-      await push(repo);
+      await push(repo, false, repo.status.branch);
     }
   };
 
@@ -417,24 +473,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     const repo = repoFor(arg);
     if (!repo?.amend) return;
     const msg = repo.scm.inputBox.value.trim();
+    const seen = repo.status.branch;
     await repo.refresh();
+    if (!(await stillOn(repo, seen, 'Amend', (b) => `Amend the last commit of ${b} instead?`))) return;
     if (!(await runRefusable(repo, 'Amending Commit', amendArgs(msg)))) return;
     if (msg) await remember(repo, msg);
     repo.scm.inputBox.value = '';
     await repo.refresh();
   };
 
-  const push = async (arg?: unknown, publish = false) => {
+  const push = async (arg?: unknown, publish = false, seenAt?: Seen) => {
     const waiting = publish && !arg && !repoFor()?.unpublished ? repos.find((r) => r.unpublished) : undefined;
     const repo = waiting ?? onlineFor(groupRepo(arg) ?? arg);
     if (!repo) return;
+    const seen = seenAt === undefined ? repo.status.branch : seenAt;
     await repo.refresh();
+    if (!(await stillOn(repo, seen, publish ? 'Publish' : 'Push', (b) => `${publish ? 'Publish' : 'Push'} ${b} instead?`))) return;
     if (repo.noUpstream && !repo.unpublished) {
-      void vscode.window.showInformationMessage(`There is nothing to publish: "${repo.noUpstream}" has no commit of its own yet.`);
+      void vscode.window.showInformationMessage(nothingToPublishText(repo.noUpstream));
       return;
     }
     const branch = repo.unpublished;
+    const asked = repo.status.branch;
+    let prompted = false;
     if (branch && !publish) {
+      prompted = true;
       const pick = await vscode.window.showWarningMessage(
         `The branch "${branch}" is not on the server yet. Publish it to origin?`,
         { modal: true },
@@ -452,6 +515,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       return;
     }
     if (free.length) {
+      prompted = true;
       const pick = await vscode.window.showWarningMessage(
         `Pushing needs the lock on ${free.length} exclusive file(s): ${free.map((s) => s.path).join(', ')}. Lock them and push?`,
         { modal: true },
@@ -460,8 +524,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (!pick) return;
       for (const s of free) await repo.lock(s.path);
     }
-    const args = branch ? publishArgs(branch) : ['push'];
-    if (await runRefusable(repo, branch ? 'Publishing' : 'Pushing', args)) await repo.refresh();
+    if (prompted) {
+      await repo.refresh();
+      if (!(await stillOn(repo, asked, publish ? 'Publish' : 'Push', (b) => `${publish ? 'Publish' : 'Push'} ${b} instead?`))) return;
+    }
+    const publishing = repo.unpublished;
+    const args = publishing ? publishArgs(publishing) : ['push'];
+    if (await runRefusable(repo, publishing ? 'Publishing' : 'Pushing', args, 'write')) await repo.refresh();
   };
 
   // Unpublished commits only: published history is immutable.
@@ -478,7 +547,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
 
   const undoCommit = async (arg?: unknown) => {
     const repo = repoFor(arg);
-    if (!repo || !(await unpublished(repo, 'undo'))) return;
+    if (!repo) return;
+    const seen = repo.status.branch;
+    if (!(await unpublished(repo, 'undo'))) return;
+    if (!(await stillOn(repo, seen, 'Undo', (b) => `Undo the last commit of ${b} instead?`))) return;
     const msg = await repo.lastMessage();
     await withProgress('Undoing Last Commit', () => repo.cli.exec(repo.root, ['reset', '--soft', 'HEAD~1']));
     if (msg && !repo.scm.inputBox.value.trim()) repo.scm.inputBox.value = msg;
@@ -497,32 +569,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     if (pick !== undefined) repo.scm.inputBox.value = pick;
   };
 
-  const accept = (side: '--ours' | '--theirs', all: boolean) => async (arg: unknown, more: unknown) => {
-    const repo = all ? repoFor(groupRepo(arg) ?? arg) : resources(arg, more)[0]?.repo;
+  const accept = (side: '--ours' | '--theirs', all: boolean) => async (...args: unknown[]) => {
+    const rows = resources(...args);
+    const repo = all ? repoFor(groupRepo(args[0]) ?? args[0]) : rows[0]?.repo;
     if (!repo) return;
     await repo.refresh();
     const merging = new Set(repo.changes.merge.map((c) => c.path));
-    const paths = (all ? [...merging] : resources(arg, more).map((r) => r.change.path)).filter((p) => merging.has(p));
+    const paths = (all ? [...merging] : rows.map((r) => r.change.path)).filter((p) => merging.has(p));
     if (!paths.length) return;
-    if (paths.some((p) => unsaved(repo, p))) {
-      const pick = await vscode.window.showWarningMessage(
-        `${side === '--ours' ? 'Current' : 'Incoming'} replaces the file, and an editor holds changes to it that are not saved. Replace anyway?`,
-        { modal: true },
-        'Replace',
-      );
-      if (!pick) return;
-    }
+    const edited: string[] = [];
+    for (const p of paths) if (unsaved(repo, p) || (await repo.editedSinceMerge(p))) edited.push(p);
+    const text = acceptText(side === '--ours' ? 'Current' : 'Incoming', paths, edited, all);
+    if (text && !(await vscode.window.showWarningMessage(text, { modal: true }, 'Replace'))) return;
     await repo.cli.exec(repo.root, ['checkout', side, '--', ...paths]);
     await repo.refresh();
   };
 
-  const openInWeb = async (arg: unknown, file: boolean) => {
-    const t = file ? target(arg) : undefined;
-    const repo = online(t?.repo ?? repoFor(arg));
-    if (!repo || (file && !t)) return;
-    if (!repo.repoName) throw new Error('This workspace names no repository.');
-    const url = webUrl(await repo.server(), repo.repoName, t?.rel);
-    await vscode.env.openExternal(vscode.Uri.parse(url));
+  const openInWeb = async (args: unknown[], file: boolean) => {
+    const list = file ? targets(...args) : [{ repo: repoFor(args[0]), rel: undefined }];
+    for (const t of list) {
+      const repo = online(t.repo);
+      if (!repo) continue;
+      if (!repo.repoName) throw new Error('This workspace names no repository.');
+      const url = webUrl(await repo.server(), repo.repoName, t.rel);
+      await vscode.env.openExternal(vscode.Uri.parse(url));
+    }
   };
 
   const askBranchName = async (repo: Repository): Promise<string | undefined> => {
@@ -539,7 +610,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   type RefPick = vscode.QuickPickItem & { action?: 'create' | 'createFrom'; name?: string };
 
   const pickBranch = async (repo: Repository, placeHolder: string, actions: boolean): Promise<RefPick | undefined> => {
-    const doc = await repo.cli.json<BranchDoc>(repo.root, ['branch']);
+    const doc = await repo.cli.query<BranchDoc>(repo.root, ['branch']);
     repo.branches = doc;
     const items: RefPick[] = [];
     if (actions) {
@@ -556,7 +627,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     return vscode.window.showQuickPick(items, { placeHolder });
   };
 
-  const createBranch = async (repo: Repository, from: boolean) => {
+  const createBranch = async (repo: Repository, from: boolean, seen: Seen = repo.status.branch) => {
     let start: string | undefined;
     if (from) {
       const pick = await pickBranch(repo, 'Select a ref to create the branch from', false);
@@ -565,6 +636,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     }
     const name = await askBranchName(repo);
     if (!name) return;
+    if (!start) {
+      await repo.refresh();
+      if (!(await stillOn(repo, seen, 'Create Branch', (b) => `Create "${name}" from ${b} instead?`))) return;
+    }
     await withProgress('Creating Branch', () => repo.switchTo(name, true, start));
   };
 
@@ -572,10 +647,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     const repo = repoFor(arg);
     if (!repo?.history) return;
     await repo.refresh();
+    const seen = repo.status.branch;
     const pick = await pickBranch(repo, 'Select a ref to checkout', true);
     if (!pick) return;
-    if (pick.action) return createBranch(repo, pick.action === 'createFrom');
-    if (!pick.name || pick.name === repo.branches?.current) return;
+    if (pick.action) return createBranch(repo, pick.action === 'createFrom', seen);
+    if (!pick.name) return;
+    await repo.refresh();
+    if (pick.name === (repo.status.branch ?? repo.branches?.current)) return;
+    if (!(await stillOn(repo, seen, 'Check Out', () => `Check out "${pick.name}" anyway?`))) return;
     await withProgress('Checking Out', () => repo.switchTo(pick.name!));
   };
 
@@ -586,10 +665,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     return undefined;
   };
 
-  const update = async (arg?: unknown) => {
+  const update = async (arg?: unknown, seenAt?: Seen) => {
     const repo = onlineFor(groupRepo(arg) ?? arg);
     if (!repo) return;
-    await withProgress('Updating', () => repo.cli.exec(repo.root, ['update']));
+    if (seenAt === undefined) {
+      const seen = repo.status.branch;
+      await repo.refresh();
+      if (!(await stillOn(repo, seen, 'Update', (b) => `Update ${b} instead?`))) return;
+    }
+    await withProgress('Updating', () => repo.cli.exec(repo.root, ['update'], undefined, 'write'));
     await repo.refresh();
   };
 
@@ -709,13 +793,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.sync', guard(async (arg?: unknown) => {
       const repo = onlineFor(arg);
       if (!repo) return;
+      const seen = repo.status.branch;
       await repo.refresh();
+      if (!(await stillOn(repo, seen, 'Sync', (b) => `Sync ${b} instead?`))) return;
+      const on = repo.status.branch;
       // The CLI refuses `update` on a branch the server does not have.
-      if (!repo.noUpstream) await update(repo);
-      if (repo.unpublished || repo.status.unpublished_commits > 0) await push(repo);
+      if (!repo.noUpstream) await update(repo, on ?? null);
+      if (repo.noUpstream && !repo.unpublished) void vscode.window.showInformationMessage(nothingToPublishText(repo.noUpstream));
+      else if (repo.unpublished || repo.status.unpublished_commits > 0) await push(repo, false, on);
     })),
-    vscode.commands.registerCommand('pyn.stage', guard(async (arg: unknown, more: unknown) => {
-      const list = resources(arg, more).filter((r) => !r.incoming);
+    vscode.commands.registerCommand('pyn.stage', guard(async (...args: unknown[]) => {
+      const list = resources(...args).filter((r) => !r.incoming);
       if (!list.length) return;
       const repo = list[0].repo;
       const marked: string[] = [];
@@ -731,7 +819,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         );
         if (!pick) return;
       }
-      await repo.cli.exec(repo.root, ['add', '--', ...list.map((r) => r.change.path)]);
+      await repo.cli.exec(repo.root, addArgs(list.map((r) => r.change.path)));
       await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.stageAll', guard(async (arg?: unknown) => {
@@ -740,11 +828,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await repo.cli.exec(repo.root, ['add', '.']);
       await repo.refresh();
     })),
-    vscode.commands.registerCommand('pyn.unstage', guard(async (arg: unknown, more: unknown) => {
-      const list = resources(arg, more);
+    vscode.commands.registerCommand('pyn.unstage', guard(async (...args: unknown[]) => {
+      const list = resources(...args);
       if (!list.length) return;
       const repo = list[0].repo;
-      await repo.cli.exec(repo.root, ['restore', '--staged', '--', ...list.map((r) => r.change.path)]);
+      await repo.cli.exec(repo.root, unstageArgs(list.map((r) => r.change.path)));
       await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.unstageAll', guard(async (arg?: unknown) => {
@@ -752,11 +840,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (!repo) return;
       await repo.refresh();
       if (!repo.changes.staged.length) return;
-      await repo.cli.exec(repo.root, ['restore', '--staged', '--', ...repo.changes.staged.map((c) => c.path)]);
+      await repo.cli.exec(repo.root, unstageArgs(repo.changes.staged.map((c) => c.path)));
       await repo.refresh();
     })),
-    vscode.commands.registerCommand('pyn.discard', guard(async (arg: unknown, more: unknown) => {
-      const list = resources(arg, more);
+    vscode.commands.registerCommand('pyn.discard', guard(async (...args: unknown[]) => {
+      const list = resources(...args);
       if (!list.length) return;
       const repo = list[0].repo;
       await repo.refresh();
@@ -778,9 +866,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       }
       await repo.refresh();
     })),
-    vscode.commands.registerCommand('pyn.openFile', guard(async (arg?: unknown) => {
-      const uri = arg instanceof Resource ? arg.resourceUri : uriOf(arg);
-      if (uri) await vscode.commands.executeCommand('vscode.open', uri);
+    vscode.commands.registerCommand('pyn.openFile', guard(async (...args: unknown[]) => {
+      const uris = new Map<string, vscode.Uri>();
+      for (const a of flat(args)) {
+        const uri = a instanceof Resource ? a.resourceUri : uriOf(a);
+        if (uri) uris.set(uri.toString(), uri);
+      }
+      for (const uri of uris.values()) await vscode.commands.executeCommand('vscode.open', uri);
     })),
     vscode.commands.registerCommand('pyn.openChange', guard(async (res: Resource) => {
       const base = res.repo.baseOf(res.change);
@@ -807,39 +899,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       }
     })),
     vscode.commands.registerCommand('pyn.lock', guard(lock)),
-    vscode.commands.registerCommand('pyn.unlock', guard(async (arg?: unknown) => {
-      const t = target(arg);
-      if (!t || !online(t.repo)) return;
-      await t.repo.refresh();
-      if (t.repo.letterOf(t.rel) || t.repo.states.get(t.rel)?.unpushed || unsaved(t.repo, t.rel)) {
+    vscode.commands.registerCommand('pyn.unlock', guard(async (...args: unknown[]) => {
+      const list = targets(...args).filter((t) => online(t.repo));
+      for (const repo of new Set(list.map((t) => t.repo))) await repo.refresh();
+      const risky = list.filter((t) => t.repo.letterOf(t.rel) || t.repo.states.get(t.rel)?.unpushed || unsaved(t.repo, t.rel));
+      if (risky.length) {
+        const names = risky.map((t) => t.rel);
         const pick = await vscode.window.showWarningMessage(
-          `${t.rel} has local changes. Unlocking lets someone else change it; your edit may then need to be discarded.`,
+          `${names.length === 1 ? `${names[0]} has` : `${names.join(', ')} have`} local changes. Unlocking lets someone else change ${names.length === 1 ? 'it' : 'them'}; your edit may then need to be discarded.`,
           { modal: true },
           'Unlock',
         );
         if (!pick) return;
       }
-      await t.repo.unlock(t.rel);
-      vscode.window.setStatusBarMessage(`$(unlock) Unlocked ${t.rel}`, 5000);
+      for (const t of list) {
+        await t.repo.unlock(t.rel);
+        vscode.window.setStatusBarMessage(`$(unlock) Unlocked ${t.rel}`, 5000);
+      }
     })),
     vscode.commands.registerCommand('pyn.keepMine', guard(keepSide('mine'))),
     vscode.commands.registerCommand('pyn.takeTheirs', guard(keepSide('theirs'))),
     vscode.commands.registerCommand('pyn.resolve', guard(resolve)),
     vscode.commands.registerCommand('pyn.renew', guard(renew)),
     vscode.commands.registerCommand('pyn.renewAll', guard(renewAll)),
-    vscode.commands.registerCommand('pyn.queue', guard(async (arg?: unknown) => {
-      const t = target(arg);
-      if (!t || !online(t.repo)) return;
-      t.repo.waiting.add(t.rel);
+    vscode.commands.registerCommand('pyn.queue', guard(async (...args: unknown[]) => {
+      const list = targets(...args).filter((t) => online(t.repo));
+      if (!list.length) return;
+      for (const t of list) t.repo.waiting.add(t.rel);
       locksView.refresh();
       void vscode.window.showInformationMessage(
-        `You'll be told when ${t.rel} is free. A server-side lock queue that hands it to you directly is planned.`,
+        `You'll be told when ${list.length === 1 ? list[0].rel : `${list.length} files`} ${list.length === 1 ? 'is' : 'are'} free. A server-side lock queue that hands it to you directly is planned.`,
       );
     })),
-    vscode.commands.registerCommand('pyn.unqueue', guard(async (arg?: unknown) => {
-      const t = target(arg);
-      if (!t) return;
-      t.repo.waiting.delete(t.rel);
+    vscode.commands.registerCommand('pyn.unqueue', guard(async (...args: unknown[]) => {
+      for (const t of targets(...args)) t.repo.waiting.delete(t.rel);
       locksView.refresh();
     })),
     vscode.commands.registerCommand('pyn.undoCommit', guard(undoCommit)),
@@ -848,8 +941,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.acceptIncoming', guard(accept('--theirs', false))),
     vscode.commands.registerCommand('pyn.acceptAllCurrent', guard(accept('--ours', true))),
     vscode.commands.registerCommand('pyn.acceptAllIncoming', guard(accept('--theirs', true))),
-    vscode.commands.registerCommand('pyn.openFileInWeb', guard((arg?: unknown) => openInWeb(arg, true))),
-    vscode.commands.registerCommand('pyn.openRepositoryInWeb', guard((arg?: unknown) => openInWeb(arg, false))),
+    vscode.commands.registerCommand('pyn.openFileInWeb', guard((...args: unknown[]) => openInWeb(args, true))),
+    vscode.commands.registerCommand('pyn.openRepositoryInWeb', guard((...args: unknown[]) => openInWeb(args, false))),
     vscode.commands.registerCommand('pyn.showLockHolder', guard(async (arg?: unknown) => {
       const t = target(arg);
       if (!t || !online(t.repo)) return;
