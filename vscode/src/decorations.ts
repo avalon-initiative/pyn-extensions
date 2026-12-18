@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { ChangeKind, isHeld, PathState } from './model';
+import { ChangeKind, isHeld, LOCKS_NEED_SERVER, PathState } from './model';
 import { Repository } from './repository';
 
 type Style = 'icons' | 'letters' | 'off';
@@ -8,11 +8,12 @@ type Style = 'icons' | 'letters' | 'off';
 export const ICON: Record<PathState['lock'], [string, string]> = {
   shared: ['git-merge', 'pyn.sharedForeground'],
   free: ['person', 'pyn.exclusiveForeground'],
+  offline: ['person', 'pyn.exclusiveForeground'],
   mine: ['key', 'pyn.lockedByYouForeground'],
   other: ['lock', 'pyn.lockedByOthersForeground'],
 };
 
-const SYMBOL: Record<PathState['lock'], string> = { shared: '⇄', free: '◆', mine: '⚿', other: '■' };
+const SYMBOL: Record<PathState['lock'], string> = { shared: '⇄', free: '◆', offline: '◆', mine: '⚿', other: '■' };
 
 const CHANGE_COLOR: Record<ChangeKind, string> = {
   modified: 'gitDecoration.modifiedResourceForeground',
@@ -29,6 +30,8 @@ export function describe(state: PathState): string {
       return 'Shared: changes merge';
     case 'free':
       return 'Exclusive: free to lock';
+    case 'offline':
+      return `Exclusive: ${LOCKS_NEED_SERVER}`;
     case 'mine':
       return 'Exclusive: locked by you';
     case 'other':

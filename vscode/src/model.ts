@@ -56,7 +56,7 @@ export interface Changes {
 }
 
 // `files` is the server listing; an incoming change's `head` is the server's revision of the path.
-export function changesOf(status: StatusDoc, files: FileEntry[] = []): Changes {
+export function changesOf(status: StatusDoc, files: FileEntry[] = [], serverless = false): Changes {
   const out: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
   const server = new Map(files.map((f) => [f.path, f]));
   for (const f of status.files) {
@@ -65,12 +65,12 @@ export function changesOf(status: StatusDoc, files: FileEntry[] = []): Changes {
       out.merge.push({ ...base, kind: 'conflict' });
       continue;
     }
-    if (f.states.includes('behind')) {
+    if (!serverless && f.states.includes('behind')) {
       const head = server.get(f.path)?.revision ?? null;
       const kind: ChangeKind = f.revision === null ? 'added' : head === null ? 'deleted' : 'modified';
       out.incoming.push({ ...base, kind, head });
     }
-    if (f.states.includes('local_commit')) out.outgoing.push({ ...base, kind: 'committed' });
+    if (!serverless && f.states.includes('local_commit')) out.outgoing.push({ ...base, kind: 'committed' });
     if (f.staged !== '-') {
       out.staged.push({ ...base, kind: f.staged === 'added' ? 'added' : f.staged });
     }
@@ -88,7 +88,8 @@ function workingKind(states: string[]): ChangeKind | undefined {
   return undefined;
 }
 
-export type LockState = 'shared' | 'free' | 'mine' | 'other';
+// `offline`: an exclusive file in a repository with no server, where nobody can hold a lock yet.
+export type LockState = 'shared' | 'free' | 'mine' | 'other' | 'offline';
 
 export interface PathState {
   path: string;
@@ -106,7 +107,7 @@ export interface PathState {
 }
 
 // Server files merged with local status: status wins for paths it lists (new local files, workspace revisions).
-export function pathStates(files: FileEntry[], status: StatusDoc, me: string): Map<string, PathState> {
+export function pathStates(files: FileEntry[], status: StatusDoc, me: string, serverless = false): Map<string, PathState> {
   const out = new Map<string, PathState>();
   const put = (
     path: string,
@@ -119,7 +120,7 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string): M
   ) => {
     if (mode === '-') return;
     const state: LockState =
-      mode === 'shared' ? 'shared' : !lock ? 'free' : lock.mine === true || lock.owner === me ? 'mine' : 'other';
+      mode === 'shared' ? 'shared' : !lock ? (serverless ? 'offline' : 'free') : lock.mine === true || lock.owner === me ? 'mine' : 'other';
     out.set(path, {
       path,
       mode,
@@ -305,6 +306,8 @@ export function lockHolderText(state: PathState, when: (iso: string) => string):
       return `${state.path} is shared: it merges and needs no lock.`;
     case 'free':
       return `Nobody holds the lock on ${state.path}.`;
+    case 'offline':
+      return `${state.path} is exclusive: ${LOCKS_NEED_SERVER}.`;
     case 'mine':
       return `You hold the lock on ${state.path}${since}.${lease}`;
     case 'other':
@@ -360,4 +363,45 @@ export class Generation {
 // Only a held lock has a colour of its own: the others would read as VS Code's change colours.
 export function isHeld(lock: PathState['lock']): boolean {
   return lock === 'mine' || lock === 'other';
+}
+
+// The CLI's error code for a command that needs a server in a repository with none (pyn#2400).
+export function isNoServer(e: unknown): boolean {
+  return (e as { code?: unknown } | undefined)?.code === 'no_server';
+}
+
+export const LOCKS_NEED_SERVER = 'locks start with a server';
+
+export const NO_SERVER_TEXT =
+  'This repository has no server yet. Locks, push, pull and the web app start with one: connect it with `pyn config set server <url>` and `pyn config set repo <owner/name>`.';
+
+// The first CLI that answers `status` and `files` in a repository with no server.
+export const CLI_SERVERLESS_MINIMUM = '0.4.8';
+
+export const serverlessCliText = `This repository has no server, and working without one needs pyn CLI ${CLI_SERVERLESS_MINIMUM} or later. Update the CLI, or connect a server with \`pyn config set server <url>\`.`;
+
+// Without a server, the last commit is the base of a change: a tracked file, when the CLI can read a commit.
+export function committedBase(kind: ChangeKind | undefined, tracked: boolean, head: string | undefined, canRead: boolean): boolean {
+  return canRead && !!head && tracked && kind !== 'untracked' && kind !== 'added';
+}
+
+// Probing for a server is a process per call, so a repository known to have none is asked again at most this often.
+export const SERVER_RECHECK_MS = 5000;
+
+export function recheckDue(serverless: boolean, last: number, now: number): boolean {
+  return serverless && now - last >= SERVER_RECHECK_MS;
+}
+
+export type StatusBarPart = 'branch' | 'publish' | 'sync' | 'locks' | 'resolve';
+
+export function statusBarParts(o: { serverless: boolean; branch: boolean; unpublished: boolean; resolve: number }): StatusBarPart[] {
+  const out: StatusBarPart[] = o.branch ? ['branch'] : [];
+  if (o.serverless) return out;
+  out.push(o.unpublished ? 'publish' : 'sync', 'locks');
+  if (o.resolve > 0) out.push('resolve');
+  return out;
+}
+
+export function pushesAfterCommit(setting: boolean, serverless: boolean): boolean {
+  return setting && !serverless;
 }

@@ -14,3 +14,6 @@ and CLI release on their own cycle; an extension never requires a matching versi
 An extension checks the CLI version at start and explains what to upgrade when it is too old (the VS Code extension reads
 `pyn --version` and stops with a message naming the minimum). A feature that needs a newer CLI than the extension's minimum
 is hidden when the CLI refuses its command.
+
+VS Code works in a repository with no server from CLI 0.4.8 (earlier releases fail `status` and `files` without one and the
+extension says which release it needs); the minimum above applies to repositories that have a server.
