@@ -1,0 +1,98 @@
+name: Godot release
+
+on:
+  push:
+    tags:
+      - "godot-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: startsWith(github.ref, 'refs/tags/godot-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - godot: 4.4-stable
+            sha512: 3d56a7698bdf7027e41e5e0a930b6b93f89a204eb95b9cd0b8ae25180231994029e211984863a5ebb59759b3e602ae1d042e745ab1b7cbbfeda62652c3936f60
+          - godot: 4.8-stable
+            sha512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Tag matches plugin.cfg
+        run: |
+          version=$(sed -n 's/^version="\(.*\)"/\1/p' godot/addons/pyn/plugin.cfg)
+          if [ "$GITHUB_REF_NAME" != "godot-v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match godot/addons/pyn/plugin.cfg version $version"
+            exit 1
+          fi
+
+      - name: Release notes from the changelog
+        run: sh godot/scripts/release-notes.sh "${GITHUB_REF_NAME#godot-v}" > release-notes.md
+
+      - name: Package
+        run: make package-godot
+
+      - name: Download Godot ${{ matrix.godot }}
+        run: |
+          zip="Godot_v${{ matrix.godot }}_linux.x86_64.zip"
+          curl -fsSL -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}/$zip"
+          echo "${{ matrix.sha512 }}  $RUNNER_TEMP/$zip" | sha512sum -c
+          unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
+          echo "GODOT=$RUNNER_TEMP/${zip%.zip}" >> "$GITHUB_ENV"
+
+      - name: Package loads without errors
+        run: make check-godot-package
+
+      - name: Checksum
+        if: matrix.godot == '4.4-stable'
+        run: cd dist && sha256sum pyn-godot-*.zip > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.godot == '4.4-stable'
+        with:
+          name: godot-package
+          path: |
+            dist/pyn-godot-*.zip
+            dist/SHA256SUMS.txt
+            release-notes.md
+          if-no-files-found: error
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: godot-package
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/pyn-godot-*.zip dist/SHA256SUMS.txt --verify-tag --title "PYN for Godot ${GITHUB_REF_NAME#godot-v}" --notes-file release-notes.md
+
+  announce:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    permissions:
+      contents: read
+    uses: avalon-initiative/.github/.github/workflows/announce-release.yml@a5a06d249e501f15e9011101f72a7bfaee513224 # main
+    with:
+      product: PYN for Godot
+      tag-prefix: godot-v
+    secrets:
+      webhook: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}

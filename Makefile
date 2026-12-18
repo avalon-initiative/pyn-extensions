@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help check check-vscode check-schemas dev dev-down godot check-godot check-godot-live
+.PHONY: help check check-vscode check-schemas dev dev-down godot check-godot check-godot-live package-godot check-godot-package
 
 PYTHON ?= python3
 GODOT ?= godot
@@ -39,3 +39,9 @@ check-godot: ## Godot add-on: unit tests (GODOT=path/to/godot)
 check-godot-live: ## Godot add-on against the running dev server
 	$(PYTHON) -I scripts/devserver.py godot --headless --import
 	$(PYTHON) -I scripts/devserver.py godot --headless -s $(CURDIR)/godot/tests/live.gd
+
+package-godot: ## Godot add-on: build dist/pyn-godot-<version>.zip
+	python3 -I scripts/package-godot.py
+
+check-godot-package: package-godot ## Godot add-on: the zip loads in an empty project with no errors (GODOT=path/to/godot)
+	python3 -I scripts/check-godot-package.py $(GODOT) dist/pyn-godot-$$(sed -n 's/^version="\(.*\)"/\1/p' godot/addons/pyn/plugin.cfg).zip
