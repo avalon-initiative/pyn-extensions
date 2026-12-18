@@ -6,6 +6,7 @@ import { Repository } from './repository';
 const COMMAND: Record<PathState['lock'], string | undefined> = {
   shared: undefined,
   free: 'pyn.lock',
+  offline: undefined,
   mine: 'pyn.unlock',
   other: 'pyn.queue',
 };
@@ -13,6 +14,7 @@ const COMMAND: Record<PathState['lock'], string | undefined> = {
 const ACTION: Record<PathState['lock'], string> = {
   shared: '',
   free: 'Click to lock it.',
+  offline: '',
   mine: 'Click to unlock it.',
   other: "Click to be told when it's free.",
 };
@@ -41,7 +43,7 @@ export class ActiveFileStatus implements vscode.Disposable {
     const text =
       state.lock === 'shared'
         ? 'Shared'
-        : state.lock === 'free'
+        : state.lock === 'free' || state.lock === 'offline'
           ? 'Exclusive'
           : state.lock === 'mine'
             ? 'Locked by you'

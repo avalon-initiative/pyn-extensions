@@ -23,3 +23,27 @@ test('the outgoing group offers Push and Publish Branch', () => {
     .map((i) => i.command);
   assert.deepEqual(commands.sort(), ['pyn.publishBranch', 'pyn.push']);
 });
+
+const NEEDS_SERVER = /^pyn\.(lock|unlock|renew|renewAll|queue|unqueue|showLockHolder|keepMine|takeTheirs|resolve|push|update|sync|publishBranch|openFileInWeb|openRepositoryInWeb)$/;
+
+test('every menu entry that needs a server is hidden without one', () => {
+  const open = Object.entries(menus)
+    .filter(([menu]) => !menu.startsWith('pyn.') && menu !== 'timeline/item/context')
+    .flatMap(([menu, items]) =>
+      items
+        .filter((i) => i.command && NEEDS_SERVER.test(i.command) && !i.when?.includes('pyn.server'))
+        // Hidden entries, conflict-only entries and the Locks view only exist with a server already.
+        .filter((i) => !/^false$|needs_resolve|view == pyn\.locks/.test(i.when ?? ''))
+        .map((i) => `${menu}: ${i.command}`),
+    );
+  assert.deepEqual(open, []);
+});
+
+test('the Locks view and the Source Control welcome follow the server and the folder', () => {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8')).contributes;
+  const locks = manifest.views.scm.find((v: { id: string }) => v.id === 'pyn.locks');
+  assert.match(locks.when, /pyn\.server/);
+  const welcome = manifest.viewsWelcome.find((w: { view: string }) => w.view === 'scm');
+  assert.match(welcome.contents, /command:pyn\.init/);
+  assert.match(welcome.when, /gitOpenRepositoryCount/);
+});

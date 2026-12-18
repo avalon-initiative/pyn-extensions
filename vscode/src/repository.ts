@@ -14,6 +14,12 @@ import {
   StatusDoc,
   amendSupported,
   changesOf,
+  committedBase,
+  isNoServer,
+  recheckDue,
+  serverlessCliText,
+  StatusBarPart,
+  statusBarParts,
   expiringOf,
   expiringText,
   isRelease,
@@ -93,6 +99,9 @@ export class Repository implements vscode.Disposable {
 
   me = '';
   repoName = '';
+  // True while the workspace names no server: the CLI answers `no_server` to `whoami`.
+  serverless = false;
+  private checkedAt = 0;
   status: StatusDoc = { files: [], counts: {}, unpublished_commits: 0 };
   changes: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
   states = new Map<string, PathState>();
@@ -187,14 +196,21 @@ export class Repository implements vscode.Disposable {
   private originalOf(uri: vscode.Uri): vscode.Uri | undefined {
     const rel = this.relative(uri);
     if (rel === undefined) return undefined;
+    if (this.serverless) return this.committedAt(rel, this.letterOf(rel)?.kind);
     const rev = this.states.get(rel)?.revision;
     if (rev === null || rev === undefined) return undefined;
     return baseUri(this.root, rel, rev);
   }
 
   baseOf(change: Change): vscode.Uri | undefined {
+    if (this.serverless) return this.committedAt(change.path, change.kind);
     if (change.revision === null || change.kind === 'untracked' || change.kind === 'added') return undefined;
     return baseUri(this.root, change.path, change.revision);
+  }
+
+  private committedAt(rel: string, kind?: ChangeKind): vscode.Uri | undefined {
+    const head = this.status.head;
+    return head && committedBase(kind, this.states.has(rel), head, this.local) ? refUri(this.root, rel, { commit: head }) : undefined;
   }
 
   headOf(change: Change): vscode.Uri | undefined {
@@ -209,9 +225,7 @@ export class Repository implements vscode.Disposable {
   }
 
   async start(): Promise<void> {
-    const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
-    this.me = who.user;
-    this.repoName = who.repo ?? '';
+    await this.identify();
     [this.history, this.renew, this.resolve, this.local, this.amend] = await Promise.all([
       this.supportsHistory(),
       this.supportsFlag('lock', '--renew'),
@@ -220,7 +234,35 @@ export class Repository implements vscode.Disposable {
       this.supportsAmend(),
     ]);
     await this.refresh();
-    this.watchLocks();
+    if (!this.serverless) this.watchLocks();
+  }
+
+  // A repository with no server is not an error; any other failure is.
+  private async identify(): Promise<void> {
+    this.checkedAt = Date.now();
+    try {
+      const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
+      this.me = who.user;
+      this.repoName = who.repo ?? '';
+      this.serverless = false;
+    } catch (e) {
+      if (!isNoServer(e)) throw e;
+      this.me = '';
+      this.repoName = '';
+      this.serverless = true;
+    }
+  }
+
+  // Picks up a server, and then the sign-in, set up from the command line.
+  private async recheckServer(): Promise<void> {
+    if (!recheckDue(this.serverless || !this.me, this.checkedAt, Date.now())) return;
+    try {
+      await this.identify();
+    } catch {
+      // Signed out or out of reach: nothing is known yet, so the next check decides.
+      return;
+    }
+    if (!this.serverless) this.watchLocks();
   }
 
   private async supportsHistory(): Promise<boolean> {
@@ -253,7 +295,7 @@ export class Repository implements vscode.Disposable {
   }
 
   private watchLocks(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.watcher) return;
     this.watcher = this.cli.spawnLines(this.root, ['locks', '--watch', '--json'], (line) => {
       const event = parseLockEvent(line);
       if (!event) return;
@@ -288,7 +330,8 @@ export class Repository implements vscode.Disposable {
     if (this.pending) clearTimeout(this.pending);
     this.pending = setTimeout(() => {
       this.pending = undefined;
-      void this.refresh();
+      // The CLI's error is in the output channel.
+      void this.refresh().catch(() => undefined);
     }, delay);
   }
 
@@ -301,24 +344,29 @@ export class Repository implements vscode.Disposable {
       this.refreshing = undefined;
       if (this.again) {
         this.again = false;
-        void this.refresh();
+        // The CLI's error is in the output channel.
+      void this.refresh().catch(() => undefined);
       }
     });
     return this.refreshing;
   }
 
   private async doRefresh(): Promise<void> {
+    await this.recheckServer();
     const [status, files, branches] = await Promise.all([
       this.cli.json<StatusDoc>(this.root, ['status']),
       this.cli.json<{ files: FileEntry[] }>(this.root, ['files']),
       this.history ? this.cli.json<BranchDoc>(this.root, ['branch']).catch(() => this.branches) : undefined,
-    ]);
+    ]).catch((e) => {
+      if (this.serverless && isNoServer(e)) throw new PynError(serverlessCliText, 'cli_too_old', undefined, 128);
+      throw e;
+    });
     this.status = status;
     this.detachedAt = detachedCommit(status, this.detachedAt);
     this.branches = branches;
-    this.unpublished = unpublishedBranch(branches, status.branch);
-    this.changes = changesOf(status, files.files);
-    this.states = pathStates(files.files, status, this.me);
+    this.unpublished = this.serverless ? undefined : unpublishedBranch(branches, status.branch);
+    this.changes = changesOf(status, files.files, this.serverless);
+    this.states = pathStates(files.files, status, this.me, this.serverless);
     const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
     this.mergeGroup.resourceStates = toRes(this.changes.merge, false);
     this.stagedGroup.resourceStates = toRes(this.changes.staged, true);
@@ -341,46 +389,44 @@ export class Repository implements vscode.Disposable {
     const held = [...this.states.values()].filter((s) => s.lock === 'mine').length;
     const branch = this.history ? this.status.branch : undefined;
     const resolve = this.status.counts.needs_resolve ?? 0;
-    this.scm.statusBarCommands = [
-      ...(branch === undefined
-        ? []
-        : [
-            {
-              command: 'pyn.checkout',
-              title: `$(${branch === null ? 'git-commit' : 'git-branch'}) ${branchTitle(branch, this.changes, this.detachedAt)}`,
-              tooltip: `pyn: ${branch ?? this.detachedLabel()}, Checkout Branch...`,
-              arguments: [this],
-            },
-          ]),
-      this.unpublished
-        ? {
-            command: 'pyn.publishBranch',
-            title: '$(cloud-upload) Publish Branch',
-            tooltip: `pyn: ${this.unpublished} is not on the server yet. Click to publish it.`,
-            arguments: [this],
-          }
-        : {
-            command: 'pyn.sync',
-            title: `$(sync) ${behind}↓ ${ahead}↑`,
-            tooltip: `pyn: ${behind} file(s) behind the server, ${ahead} commit(s) to publish. Click to sync.`,
-            arguments: [this],
-          },
-      {
+    const parts = statusBarParts({
+      serverless: this.serverless,
+      branch: branch !== undefined,
+      unpublished: this.unpublished !== undefined,
+      resolve,
+    });
+    const items: Record<StatusBarPart, () => vscode.Command> = {
+      branch: () => ({
+        command: 'pyn.checkout',
+        title: `$(${branch === null ? 'git-commit' : 'git-branch'}) ${branchTitle(branch ?? null, this.changes, this.detachedAt)}`,
+        tooltip: `pyn: ${branch ?? this.detachedLabel()}, Checkout Branch...`,
+        arguments: [this],
+      }),
+      publish: () => ({
+        command: 'pyn.publishBranch',
+        title: '$(cloud-upload) Publish Branch',
+        tooltip: `pyn: ${this.unpublished} is not on the server yet. Click to publish it.`,
+        arguments: [this],
+      }),
+      sync: () => ({
+        command: 'pyn.sync',
+        title: `$(sync) ${behind}↓ ${ahead}↑`,
+        tooltip: `pyn: ${behind} file(s) behind the server, ${ahead} commit(s) to publish. Click to sync.`,
+        arguments: [this],
+      }),
+      locks: () => ({
         command: 'workbench.view.scm',
         title: `$(lock) ${held}`,
         tooltip: `pyn: you hold ${held} lock(s) in ${this.name}`,
-      },
-      ...(resolve > 0
-        ? [
-            {
-              command: 'pyn.resolve',
-              title: `$(warning) ${resolve}`,
-              tooltip: `pyn: ${resolve} file(s) edited on an older revision. Click to keep mine or take theirs.`,
-              arguments: [this],
-            },
-          ]
-        : []),
-    ];
+      }),
+      resolve: () => ({
+        command: 'pyn.resolve',
+        title: `$(warning) ${resolve}`,
+        tooltip: `pyn: ${resolve} file(s) edited on an older revision. Click to keep mine or take theirs.`,
+        arguments: [this],
+      }),
+    };
+    this.scm.statusBarCommands = parts.map((p) => items[p]());
   }
 
   letterOf(rel: string): { letter: string; kind: ChangeKind } | undefined {

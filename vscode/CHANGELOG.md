@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A repository with no server opens with no error: changes, staging, commits, branches, the timeline, History and the diff
+  against the last commit all work, before the first commit too. The CLI says there is no server (`no_server`), and the
+  Locks view, lock, unlock, renew, push, pull, sync, publish, incoming and outgoing changes, "open in web", the lock prompt
+  and the lock and sync parts of the status bar stay hidden, with no lock watcher running. Exclusive files show their mode,
+  with "locks start with a server", and Commit with `pyn.pushAfterCommit` just commits. Connecting a server later
+  (`pyn config set server`, `pyn config set repo`) is picked up on the next refresh, without a reload. Needs pyn CLI 0.4.8
+  or later; an older one is told so.
+- Source Control offers Initialize Repository (`pyn init`) in a folder with no repository, except one that is already a Git
+  repository; the command is always in the palette.
 - A branch with no upstream shows Publish Branch in the status bar and the Source Control title, and publishes it with
   `pyn push --set-upstream origin <branch>`. Push, Sync and commit with `pyn.pushAfterCommit` on such a branch ask once, then
   do the same.

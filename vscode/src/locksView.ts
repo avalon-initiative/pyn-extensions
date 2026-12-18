@@ -25,7 +25,7 @@ export class LocksView implements vscode.TreeDataProvider<Node>, vscode.Disposab
   }
 
   getChildren(node?: Node): Node[] {
-    const repos = this.repos();
+    const repos = this.repos().filter((r) => !r.serverless);
     if (!node) {
       if (repos.length === 1) return this.groupsOf(repos[0]);
       return repos.map((repo) => ({ kind: 'repo', repo }));

@@ -26,6 +26,11 @@ and the server enforces it. This extension puts all of that in VS Code.
 
 3. **Open the folder** in VS Code. PYN appears in Source Control, with the Locks and History views below it.
 
+**Working alone, with no server?** You do not need one. In an empty folder, choose **Initialize Repository** in Source Control
+(or run `pyn init`), and stage, commit, branch, diff and browse history right away. Exclusive files show their mode, and
+locks, push, pull and the web app appear once you connect a server with `pyn config set server <url>` and
+`pyn config set repo <owner>/<name>`, with no reload. This needs pyn CLI 0.4.8 or later.
+
 New to PYN? The [documentation](https://docs.pynlab.cloud) covers running a server and choosing which paths are exclusive.
 
 ## Locks and exclusive files
