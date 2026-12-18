@@ -47,7 +47,7 @@ func _next() -> void:
 		item[4].call(index)
 		_next.call_deferred()
 	for index in item[2].size():
-		var button := _dialog.add_button(item[2][index], false, str(index))
+		var button := _dialog.add_button(item[2][index], true, str(index))
 		button.pressed.connect(finish.bind(index))
 		if index == item[3]:
 			focus = button

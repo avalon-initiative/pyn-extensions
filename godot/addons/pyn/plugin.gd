@@ -40,8 +40,8 @@ func _enter_tree() -> void:
 			_bars[container] = bar
 		_service.changed.connect(_refresh_bars)
 		_service.busy_changed.connect(_refresh_bars)
-		scene_changed.connect(_refresh_bars)
-		scene_closed.connect(_refresh_bars)
+		scene_changed.connect(_on_scene)
+		scene_closed.connect(_refresh_later)
 	_service.start()
 
 
@@ -54,8 +54,8 @@ func _exit_tree() -> void:
 		_watch = null
 		_service.changed.disconnect(_refresh_bars)
 		_service.busy_changed.disconnect(_refresh_bars)
-		scene_changed.disconnect(_refresh_bars)
-		scene_closed.disconnect(_refresh_bars)
+		scene_changed.disconnect(_on_scene)
+		scene_closed.disconnect(_refresh_later)
 		for container in _bars:
 			remove_control_from_container(container, _bars[container])
 			_bars[container].queue_free()
@@ -68,7 +68,17 @@ func _notification(what: int) -> void:
 		_service.refresh_on_focus()
 
 
-func _refresh_bars(_arg = null) -> void:
+## The edited scene is not the new one yet when scene_changed is emitted (4.4), so the signal's scene is used.
+func _on_scene(root: Node) -> void:
+	for bar in _bars.values():
+		bar.refresh(root)
+
+
+func _refresh_later(_path = null) -> void:
+	_refresh_bars.call_deferred()
+
+
+func _refresh_bars(_paths = null) -> void:
 	for bar in _bars.values():
 		bar.refresh()
 

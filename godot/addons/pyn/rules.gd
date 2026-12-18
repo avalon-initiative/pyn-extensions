@@ -43,9 +43,9 @@ static func shown(path: String) -> String:
 static func bar_text(path: String, info: Dictionary, stale: bool) -> String:
 	var text: String
 	if info.state == PynClient.State.FREE:
-		text = "pyn: %s is exclusive and you do not hold it." % shown(path)
+		text = "pyn: exclusive, not locked by you."
 	else:
-		text = "pyn: " + PynClient.holder_text(path, info)
+		text = "pyn: locked by %s." % holder_until(info)
 	return text + (" (state may be old)" if stale else "")
 
 

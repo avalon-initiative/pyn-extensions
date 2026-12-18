@@ -23,19 +23,21 @@ func _init(lock_service: LockService, lock: Callable) -> void:
 	visible = false
 
 
-func refresh() -> void:
-	var path := _path()
+func refresh(scene: Node = null) -> void:
+	var path := _path(scene)
 	var info: Dictionary = service.states.get(path, {})
 	visible = service.known and Rules.warns(info)
 	if not visible:
 		return
 	label.text = Rules.bar_text(path, info, service.stale)
+	tooltip_text = label.text
+	label.tooltip_text = label.text
 	button.visible = info.state == PynClient.State.FREE
 	button.disabled = service.is_busy()
 
 
-func _path() -> String:
-	var root := EditorInterface.get_edited_scene_root()
+func _path(scene: Node = null) -> String:
+	var root := scene if scene else EditorInterface.get_edited_scene_root()
 	return root.scene_file_path if root else ""
 
 

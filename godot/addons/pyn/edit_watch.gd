@@ -9,7 +9,7 @@ signal first_edit(path: String)
 signal saved(path: String)
 
 var plugin: EditorPlugin
-## Scene path -> history version when it was saved or first seen, and whether it was unsaved at the last look.
+## Scene path -> history version when it was saved or first seen (a history starts at 1), and whether it was unsaved at the last look.
 var _clean := {}
 var _was := {}
 ## Resource and script paths with unsaved edits.
@@ -115,7 +115,7 @@ func _check() -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	if root and not root.scene_file_path.is_empty():
 		var path := root.scene_file_path
-		var unsaved: bool = _version_of(root) != _clean.get(path, _version_of(root))
+		var unsaved: bool = _version_of(root) != _clean.get(path, 1)
 		var was: bool = _was.get(path, false)
 		_was[path] = unsaved
 		if unsaved and not was:

@@ -177,8 +177,8 @@ func _test_rules() -> void:
 	renewed.expires_at = "2030-01-02T00:00:00Z"
 	expect(Rules.signature(info.call(S.TAKEN)) == Rules.signature(renewed), "a renewed lease keeps the signature")
 	expect(Rules.is_scene("res://a.tscn") and Rules.is_scene("res://a.scn") and not Rules.is_scene("res://a.tres"), "scenes are told by extension")
-	expect(Rules.bar_text("res://a.tscn", info.call(S.FREE), false) == "pyn: a.tscn is exclusive and you do not hold it.", "the bar says nobody holds a free file")
-	expect(Rules.bar_text("res://a.tscn", info.call(S.TAKEN), false) == "pyn: a.tscn is locked by bob until 2030-01-01 20:00 UTC.", "the bar names the holder and the lease end")
+	expect(Rules.bar_text("res://a.tscn", info.call(S.FREE), false) == "pyn: exclusive, not locked by you.", "the bar says a free file is not locked by you")
+	expect(Rules.bar_text("res://a.tscn", info.call(S.TAKEN), false) == "pyn: locked by bob until 2030-01-01 20:00 UTC.", "the bar names the holder and the lease end")
 	expect(Rules.bar_text("res://a.tscn", info.call(S.TAKEN), true).ends_with("(state may be old)"), "the bar says when its state is old")
 	expect(Rules.edit_text("res://a.tscn", info.call(S.FREE)).contains("nobody holds it"), "a first edit of a free file says nobody holds it")
 	expect(Rules.edit_text("res://a.tscn", info.call(S.TAKEN)).contains("locked by bob until"), "a first edit of a held file says who")
