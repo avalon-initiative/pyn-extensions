@@ -37,7 +37,7 @@ must be outside any git checkout: inside one, `pyn` works on that git repository
 - A `godot-v*` tag runs `make check-godot-package` on Godot 4.4 and 4.8, then attaches `pyn-godot-<version>.zip` and its
   `SHA256SUMS.txt` to a GitHub release. The zip holds only `addons/pyn/`, with a LICENSE and a short README, and is the same
   file `make package-godot` builds locally (reproducible: fixed order and timestamps). Nothing is uploaded to the Godot
-  Asset Library by the workflow.
+  Asset Store by the workflow.
 - The release is then posted to the Discord releases channel. The post opens with the version's changelog section, so start
   that section with one or two sentences for users and put the list below them.
 

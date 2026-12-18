@@ -62,12 +62,10 @@ jobs:
             unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
             export GODOT="$RUNNER_TEMP/${zip%.zip}"
             make check-godot-package
-            if [ "$1" = 4.4-stable ]; then
-              make check-godot
-              make dev
-              make check-godot-live
-              make dev-down
-            fi
+            make check-godot
+            make dev
+            make check-godot-live
+            make dev-down
           done
 
       - name: VS Code extension

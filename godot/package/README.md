@@ -5,7 +5,7 @@ and **Lock** and **Unlock** to the FileSystem dock's right-click menu.
 
 ## Install
 
-1. Copy this `pyn` folder into your project's `addons/` folder (the Asset Library does this for you).
+1. Copy this `pyn` folder into your project's `addons/` folder (the Asset Store does this for you).
 2. Enable **pyn** under Project, Project Settings, Plugins.
 3. Install the [PYN CLI](https://github.com/avalon-initiative/pyn/releases) and sign in once with `pyn login`. If `pyn` is
    not on your `PATH`, set `pyn/cli_path` in Editor Settings.
