@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { LogEntry, relativeTime, shortId } from './history';
+import { bodyMarkdown, LogEntry, moreMark, relativeTime, shortId } from './history';
 import { Repository } from './repository';
 
 const headLabel = (repo: Repository): string | undefined =>
@@ -67,11 +67,12 @@ export class HistoryView implements vscode.TreeDataProvider<HistoryNode>, vscode
     const item = new vscode.TreeItem(entry.summary || '(no message)');
     item.id = `${repo.root}::${entry.commit}`;
     const pushed = entry.published ? '' : 'not pushed';
-    item.description = [entry.author, relativeTime(entry.at), pushed].filter(Boolean).join(' · ');
+    item.description = [moreMark(entry), entry.author, relativeTime(entry.at), pushed].filter(Boolean).join(' · ');
     item.iconPath = new vscode.ThemeIcon(entry.published ? 'git-commit' : 'cloud-upload');
     const md = new vscode.MarkdownString(undefined, true);
     md.appendMarkdown(`$(account) **${entry.author}**, ${new Date(entry.at).toLocaleString()}\n\n`);
     md.appendText(entry.summary);
+    if (moreMark(entry)) md.appendMarkdown(`\n\n${bodyMarkdown(entry)}`);
     md.appendMarkdown(`\n\n---\n\n$(git-commit) \`${shortId(entry.commit)}\`${entry.published ? '' : ' · Not pushed yet'}`);
     item.tooltip = md;
     item.contextValue = 'pyn:commit';
