@@ -12,6 +12,11 @@ Your work is safer:
   overwritten without a question.
 - Commit sees files you staged in a terminal. Before, it could offer, or with `pyn.smartCommit` make, a commit of everything.
 - Push and Sync no longer act on an earlier state when you run them during a refresh.
+- Publish Branch, Push, Sync, Update, Commit (also with `pyn.pushAfterCommit`), Amend, Undo and Check Out act on the branch you
+  saw when you clicked. If a terminal moved to another branch, you are asked, with both names, and the default is to stop.
+- Accept Current and Accept Incoming ask first when a file was edited by hand since the merge, or lost its conflict markers
+  or has unsaved changes, and name the files. The Accept All forms always ask.
+- Unsaved notebooks count as edits, as unsaved editors do.
 
 New:
 
@@ -27,7 +32,17 @@ New:
 Fixed:
 
 - Files that a teammate pushed show under Incoming Changes, not as your own added files.
-- A server that stops answering is reported after 30 seconds. Before, commands waited with no message.
+- No pyn command has a time limit any more: a repository with several GB of changed large files opens and commits. A command
+  that may wait on the server is watched instead: after 10 seconds the server is asked if it answers, and again every 30 seconds.
+  While it answers, the command waits as long as it takes. When it does not, a refresh, a lock or a History read stops with
+  "The pyn server at ... is not answering"; Push, Update, Unlock and other writes are never stopped, and you are told once that
+  they are still waiting.
+- A repository that cannot start (the server does not answer, refuses the connection or you are signed out) stays in Source
+  Control. It says so once, with Retry, and comes back by itself when the server answers, with no reload.
+- Staging or unstaging `tex[1].txt` no longer also stages `tex1.txt`: file names are never read as patterns.
+- With several files selected, Stage, Unstage, Discard, Accept, Lock, Unlock, Renew and the other row actions act on all of
+  them, from the inline buttons and the context menu.
+- Sync on a new branch with no commit says there is nothing to publish.
 - Commit messages and file names that start with `-` work.
 - Names and messages from a repository are shown as plain text in hovers.
 - Stage All and Unstage All stay in their own repository when several are open.

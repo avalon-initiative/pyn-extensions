@@ -44,13 +44,18 @@ export class Cli {
   constructor(
     private readonly bin: () => string,
     private readonly log: Log,
-    private readonly limits: Limits = WATCHDOG,
+    public limits: Limits = WATCHDOG,
   ) {}
 
   // A repository with no server has nothing to wait on, so nothing is watched there.
   serverless(root: string, yes: boolean): void {
     if (yes) this.offline.add(root);
     else this.offline.delete(root);
+  }
+
+  // A repository opened again asks its server afresh, and says so afresh.
+  reset(root: string): void {
+    this.dogs.get(root)?.answered();
   }
 
   // True the first time it is asked during an outage of this repository's server.
@@ -66,7 +71,7 @@ export class Cli {
   private dog(root: string): Watchdog {
     let d = this.dogs.get(root);
     if (!d) {
-      d = new Watchdog(() => this.probe(root), this.limits);
+      d = new Watchdog(() => this.probe(root), () => this.limits);
       this.dogs.set(root, d);
     }
     return d;

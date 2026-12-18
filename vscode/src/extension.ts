@@ -40,6 +40,7 @@ let repos: Repository[] = [];
 
 export interface PynApi {
   repositories(): Repository[];
+  cli: Cli;
   decorations: Decorations;
   locks: LocksView;
   history: HistoryView;
@@ -119,6 +120,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     const started: Repository[] = [];
     repos = started;
     for (const root of roots) {
+      cli.reset(root);
       const repo = new Repository(root, path.basename(root), cli);
       repo.onDidChange(() => {
         void setPublishable();
@@ -175,7 +177,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     const where = repos.length > 1 ? `${repo.name}: ` : '';
     output.warn(`${where}${message(e)}`);
     const pick = await vscode.window.showErrorMessage(`${where}${message(e)}`, 'Retry');
-    if (pick === 'Retry') await repo.refresh().catch((x) => cli.report(x));
+    if (pick === 'Retry') {
+      cli.reset(repo.root);
+      await repo.refresh().catch((x) => cli.report(x));
+    }
   };
 
   const cliProblem = async (cwd: string): Promise<string | undefined> => {
@@ -704,7 +709,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   context.subscriptions.push(
     vscode.commands.registerCommand('pyn.refresh', guard(async (arg?: unknown) => {
       const repo = arg instanceof Repository ? arg : undefined;
-      await Promise.all((repo ? [repo] : repos).map((r) => r.refresh()));
+      await Promise.all(
+        (repo ? [repo] : repos).map((r) => {
+          cli.reset(r.root);
+          return r.refresh();
+        }),
+      );
       historyView.refresh();
     })),
     vscode.commands.registerCommand('pyn.init', guard(init)),
@@ -979,7 +989,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   );
 
   await open();
-  return { repositories: () => repos, decorations, locks: locksView, history: historyView, timeline };
+  return { repositories: () => repos, cli, decorations, locks: locksView, history: historyView, timeline };
 }
 
 export function deactivate(): void {

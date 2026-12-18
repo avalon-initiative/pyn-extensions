@@ -32,13 +32,13 @@ export class Watchdog {
 
   constructor(
     private readonly probe: () => Promise<boolean>,
-    private readonly limits: Limits = WATCHDOG,
+    private readonly limits: () => Limits = () => WATCHDOG,
     private readonly now: () => number = Date.now,
   ) {}
 
   // Whether the server went silent a moment ago, so a read or a lock need not wait to learn it again.
   get silent(): boolean {
-    return this.silentAt !== undefined && this.now() - this.silentAt < this.limits.everyMs;
+    return this.silentAt !== undefined && this.now() - this.silentAt < this.limits().everyMs;
   }
 
   // True the first time it is asked during an outage: the one message of the outage.
@@ -56,7 +56,7 @@ export class Watchdog {
 
   enter(w: Waiter): () => void {
     if (this.silent && w.kind === 'write') queueMicrotask(() => this.waiters.has(w) && w.stuck());
-    this.schedule(w, this.limits.afterMs);
+    this.schedule(w, this.limits().afterMs);
     return () => {
       const timer = this.waiters.get(w);
       if (timer) clearTimeout(timer);
@@ -75,12 +75,12 @@ export class Watchdog {
     const answer = await this.verdict();
     if (!this.waiters.has(w)) return;
     if (answer) {
-      this.schedule(w, this.limits.everyMs);
+      this.schedule(w, this.limits().everyMs);
       return;
     }
     if (w.kind === 'write') {
       w.stuck();
-      this.schedule(w, this.limits.everyMs);
+      this.schedule(w, this.limits().everyMs);
     } else {
       this.waiters.delete(w);
       w.stop();
@@ -91,7 +91,7 @@ export class Watchdog {
   private verdict(): Promise<boolean> {
     if (this.probing) return this.probing;
     const t = this.now();
-    if (this.answeredAt !== undefined && t - this.answeredAt < this.limits.everyMs) return Promise.resolve(true);
+    if (this.answeredAt !== undefined && t - this.answeredAt < this.limits().everyMs) return Promise.resolve(true);
     if (this.silent) return Promise.resolve(false);
     this.probing = this.probe()
       .catch(() => false)

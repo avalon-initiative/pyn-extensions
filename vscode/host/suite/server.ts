@@ -412,3 +412,316 @@ test('a repository with no server that the CLI cannot start says 0.4.8 is needed
     fs.rmSync(config, { recursive: true, force: true });
   }
 });
+
+const head = () => pynJson<{ head: string }>('alice', 'status').head;
+
+// A branch with one commit of its own, left by a terminal while the window still shows the branch before it.
+function branchWithCommit(name: string): void {
+  pyn('alice', 'switch', '-c', name);
+  write(root(), `branches/${name}.txt`, `${name}\n`);
+  pyn('alice', 'add', '--', `branches/${name}.txt`);
+  pyn('alice', 'commit', `--message=Work on ${name}`);
+}
+
+// Lets the file watcher's refresh pass, so the window's picture of the branch is what the next command starts from.
+async function settle(): Promise<void> {
+  await new Promise((r) => setTimeout(r, 1200));
+  await repo.refresh();
+}
+
+test('Publish Branch, Push, Sync, Commit, Amend and Undo ask when a terminal moved to another branch', async () => {
+  const [one, two] = [`seen-${id}`, `moved-${id}`];
+  branchWithCommit(one);
+  await settle();
+  assert.equal(repo.unpublished, one);
+  pyn('alice', 'switch', '-c', two);
+  const tip = head();
+  const dialogs = stubDialogs();
+  try {
+    const commands = ['pyn.publishBranch', 'pyn.push', 'pyn.sync', ...(repo.amend ? ['pyn.commitAmend'] : []), 'pyn.undoCommit'];
+    for (const name of commands) {
+      dialogs.calls.length = 0;
+      await settle();
+      pyn('alice', 'switch', one);
+      await repo.refresh();
+      pyn('alice', 'switch', two);
+      repo.scm.inputBox.value = 'new message';
+      await command(name, repo);
+      const asked = dialogs.calls.find((c) => c.method === 'showWarningMessage');
+      assert.ok(asked?.text.includes(`"${one}"`) && asked.text.includes(`"${two}"`), `${name}: ${JSON.stringify(dialogs.calls)}`);
+      assert.equal(head(), tip, `${name} changed nothing`);
+      assert.ok(!branchDoc().branches.some((b) => (b.name === one || b.name === two) && b.ahead !== undefined), `${name} published nothing`);
+    }
+    dialogs.calls.length = 0;
+    await settle();
+    write(root(), `branches/${two}-more.txt`, 'more\n');
+    pyn('alice', 'add', '--', `branches/${two}-more.txt`);
+    await settle();
+    pyn('alice', 'switch', one);
+    await repo.refresh();
+    pyn('alice', 'switch', two);
+    repo.scm.inputBox.value = 'Commit on the other branch';
+    await command('pyn.commit', repo);
+    assert.ok(dialogs.calls.some((c) => c.method === 'showWarningMessage' && c.text.includes(`"${one}"`) && c.text.includes(`"${two}"`)), JSON.stringify(dialogs.calls));
+    assert.equal(head(), tip, 'the commit was not made');
+  } finally {
+    dialogs.restore();
+  }
+  const publish = stubDialogs({ showWarningMessage: 'Publish' });
+  try {
+    pyn('alice', 'switch', one);
+    await repo.refresh();
+    pyn('alice', 'switch', two);
+    await command('pyn.publishBranch', repo);
+    const doc = branchDoc();
+    assert.ok(doc.branches.some((b) => b.name === two && b.ahead === 0), 'confirmed: the branch it is on now is published');
+    assert.ok(!doc.branches.some((b) => b.name === one && b.ahead !== undefined), 'and not the one the button named');
+  } finally {
+    publish.restore();
+  }
+  pyn('alice', 'restore', '--staged', '--', '.');
+  fs.rmSync(path.join(root(), `branches/${two}-more.txt`), { force: true });
+  pyn('alice', 'switch', 'main');
+  await repo.refresh();
+});
+
+test('Sync on a new branch with no commit says there is nothing to publish', async () => {
+  const name = `empty-${id}`;
+  pyn('alice', 'switch', '-c', name);
+  await repo.refresh();
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.sync', repo);
+    assert.ok(dialogs.calls.some((c) => c.method === 'showInformationMessage' && c.text.includes('nothing to publish')), JSON.stringify(dialogs.calls));
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+  pyn('alice', 'switch', 'main');
+  await repo.refresh();
+});
+
+test('a file named like a pattern is staged and unstaged alone', async () => {
+  const [odd, plain] = [`pattern/tex[1]-${id}.txt`, `pattern/tex1-${id}.txt`];
+  write(root(), odd, 'odd\n');
+  write(root(), plain, 'plain\n');
+  await until(repo, 'both files', () => paths(repo, repo.groups().changes).includes(odd) && paths(repo, repo.groups().changes).includes(plain));
+  const oddOnly = `pattern/tex[[]1]-${id}.txt`;
+  await command('pyn.stage', resource(repo.groups().changes, odd));
+  assert.deepEqual(paths(repo, repo.groups().staged), [odd]);
+  await command('pyn.stage', resource(repo.groups().changes, plain));
+  await command('pyn.unstage', resource(repo.groups().staged, odd));
+  assert.deepEqual(paths(repo, repo.groups().staged), [plain], oddOnly);
+  await command('pyn.unstage', resource(repo.groups().staged, plain));
+  for (const rel of [odd, plain]) fs.rmSync(path.join(root(), rel), { force: true });
+  await repo.refresh();
+});
+
+test('Stage, Unstage, Discard and the lock commands act on every selected row', async () => {
+  const rels = [`rows/${id}-a.txt`, `rows/${id}-b.txt`, `rows/${id}-c.txt`];
+  for (const rel of rels) write(root(), rel, `${rel}\n`);
+  await until(repo, 'the new files', () => rels.every((r) => paths(repo, repo.groups().changes).includes(r)));
+  const rows = () => rels.map((r) => resource(repo.groups().changes, r));
+  await command('pyn.stage', ...rows().slice(0, 2));
+  assert.deepEqual(paths(repo, repo.groups().staged), rels.slice(0, 2), 'separate arguments, as the inline action passes them');
+  await command('pyn.unstage', ...rels.slice(0, 2).map((r) => resource(repo.groups().staged, r)));
+  assert.deepEqual(paths(repo, repo.groups().staged), []);
+  await command('pyn.stage', rows()[0], rows());
+  assert.deepEqual(paths(repo, repo.groups().staged), rels, 'the clicked row and the list, as the context menu passes them');
+  await command('pyn.unstage', resource(repo.groups().staged, rels[0]), repo.groups().staged);
+  assert.deepEqual(paths(repo, repo.groups().staged), [], 'a list of every selected row unstages them all');
+
+  const dialogs = stubDialogs({ showWarningMessage: 'Discard' });
+  try {
+    for (const rel of rels) write(root(), rel, 'x\n');
+    await command('pyn.stage', ...rows());
+    repo.scm.inputBox.value = `Add rows ${id}`;
+    await command('pyn.commit', repo);
+    for (const rel of rels) write(root(), rel, 'edited\n');
+    await until(repo, 'the edits', () => rels.every((r) => paths(repo, repo.groups().changes).includes(r)));
+    await command('pyn.discard', ...rows().slice(0, 2));
+    assert.deepEqual(paths(repo, repo.groups().changes).filter((p) => p.startsWith('rows/')), [rels[2]], 'two of three were discarded');
+    assert.equal(fs.readFileSync(path.join(root(), rels[0]), 'utf8'), 'x\n');
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+  fs.writeFileSync(path.join(root(), rels[2]), 'x\n');
+  await command('pyn.push', repo);
+
+  const both = [HERO, ARENA];
+  await command('pyn.lock', repo.uriOf(HERO), repo.uriOf(ARENA));
+  assert.deepEqual(held().filter((l) => l.owner === 'alice' && both.includes(l.path)).map((l) => l.path).sort(), [...both].sort());
+  await command('pyn.unlock', repo.uriOf(HERO), [repo.uriOf(HERO), repo.uriOf(ARENA)]);
+  assert.deepEqual(held().filter((l) => both.includes(l.path)), [], 'the clicked row and the list unlock both');
+});
+
+// Alice and bob change the same lines of each file, and alice's pull stops with the files in Merge Changes.
+async function conflict(rels: string[]): Promise<void> {
+  const bob = path.join(tempDir(), 'bob');
+  const bobConfig = env('PYN_BOB_CONFIG_DIR');
+  pynAt(path.dirname(bob), bobConfig, 'clone', 'alice/sample', bob);
+  const as = (...args: string[]) => pynAt(bob, bobConfig, ...args);
+  for (const rel of rels) write(bob, rel, 'one\ntwo\nthree\n');
+  as('add', '.');
+  as('commit', '--message=Base of a conflict');
+  as('push');
+  pyn('alice', 'update');
+  for (const rel of rels) write(root(), rel, 'one\nALICE\nthree\n');
+  pyn('alice', 'add', '.');
+  pyn('alice', 'commit', '--message=Alice side');
+  for (const rel of rels) write(bob, rel, 'one\nBOB\nthree\n');
+  as('add', '.');
+  as('commit', '--message=Bob side');
+  as('push');
+  fs.rmSync(path.dirname(bob), { recursive: true, force: true });
+  try {
+    pyn('alice', 'pull');
+  } catch {
+    // a conflict ends the pull with a failure
+  }
+  await until(repo, 'the merge group', () => rels.every((r) => paths(repo, repo.groups().merge).includes(r)));
+}
+
+test('Accept Current and Incoming ask before they replace a merge done by hand, and name the files', async () => {
+  const rels = [`merge/${id}-a.txt`, `merge/${id}-b.txt`];
+  await conflict(rels);
+  const read = (rel: string) => fs.readFileSync(path.join(root(), rel), 'utf8');
+  const untouched = read(rels[0]);
+  assert.match(untouched, /^<<<<<<< /m);
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.acceptCurrent', resource(repo.groups().merge, rels[0]));
+    assert.equal(dialogs.calls.filter((c) => c.method === 'showWarningMessage').length, 0, 'an untouched conflict is replaced without a question');
+    assert.equal(read(rels[0]), 'one\nALICE\nthree\n');
+    await repo.refresh();
+
+    write(root(), rels[1], 'one\nBY HAND\nthree\n');
+    await command('pyn.acceptIncoming', resource(repo.groups().merge, rels[1]));
+    const asked = dialogs.calls.find((c) => c.method === 'showWarningMessage');
+    assert.ok(asked?.text.includes(rels[1]), JSON.stringify(dialogs.calls));
+    assert.equal(read(rels[1]), 'one\nBY HAND\nthree\n', 'dismissed: the hand merge stays');
+
+    dialogs.calls.length = 0;
+    await command('pyn.acceptAllIncoming', repo);
+    assert.ok(dialogs.calls.some((c) => c.method === 'showWarningMessage'), 'the All forms always ask');
+    assert.equal(read(rels[1]), 'one\nBY HAND\nthree\n');
+
+    const replace = stubDialogs({ showWarningMessage: 'Replace' });
+    try {
+      await command('pyn.acceptAllIncoming', repo);
+      assert.equal(read(rels[1]), 'one\nBOB\nthree\n', 'confirmed');
+    } finally {
+      replace.restore();
+    }
+  } finally {
+    dialogs.restore();
+  }
+  pyn('alice', 'add', '.');
+  pyn('alice', 'commit', '--message=Resolve');
+  pyn('alice', 'push');
+  await repo.refresh();
+});
+
+test('an editor or a notebook with unsaved changes counts as an edit before a checkout', async () => {
+  const rel = `notebook-${id}.ipynb`;
+  fs.writeFileSync(path.join(root(), rel), JSON.stringify({ cells: [], metadata: {}, nbformat: 4, nbformat_minor: 5 }));
+  const dialogs = stubDialogs();
+  try {
+    const nb = await vscode.workspace.openNotebookDocument(repo.uriOf(rel));
+    const edit = new vscode.WorkspaceEdit();
+    edit.set(nb.uri, [vscode.NotebookEdit.insertCells(0, [new vscode.NotebookCellData(vscode.NotebookCellKind.Code, '1 + 1', 'python')])]);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.equal(nb.isDirty, true);
+    const entry = (await repo.log())[0];
+    await command('pyn.checkoutCommit', { kind: 'commit', repo, entry });
+    assert.ok(dialogs.calls.some((c) => c.method === 'showWarningMessage' && c.text.includes('local changes')), JSON.stringify(dialogs.calls));
+    assert.notEqual(repo.status.branch, null, 'nothing was checked out');
+    await command('workbench.action.files.revert');
+  } finally {
+    dialogs.restore();
+    fs.rmSync(path.join(root(), rel), { force: true });
+  }
+});
+
+test('a server that stops answering is reported, and a repository that cannot start is kept and comes back', async () => {
+  const dir = tempDir();
+  const flag = path.join(dir, 'flag');
+  const wrapper = (name: string) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(
+      file,
+      [
+        '#!/usr/bin/env node',
+        "const fs = require('node:fs');",
+        "const { spawn } = require('node:child_process');",
+        'const args = process.argv.slice(2);',
+        `const flag = fs.existsSync(${JSON.stringify(flag)}) ? fs.readFileSync(${JSON.stringify(flag)}, 'utf8') : '';`,
+        "const local = args[0] === '--version' || args[0] === 'config' || args.includes('--help') || args.includes('locks');",
+        "const hang = () => setInterval(() => {}, 1000);",
+        "const run = () => spawn(process.env.REAL, args, { stdio: 'inherit' }).on('exit', (c) => process.exit(c ?? 1));",
+        "if (flag === 'silent' && !local) hang();",
+        "else if (flag === 'slow' && args.includes('whoami')) hang();",
+        "else if (flag === 'slow' && args[0] === 'update') setTimeout(run, 2500);",
+        'else run();',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    return file;
+  };
+  const original = vscode.workspace.getConfiguration('pyn').get<string>('path');
+  const limits = api.cli.limits;
+  process.env.REAL = env('PYN_BIN');
+  const reopened = async (old: Repository) => {
+    for (let i = 0; i < 200 && (!api.repositories()[0] || api.repositories()[0] === old); i++) await new Promise((r) => setTimeout(r, 100));
+    repo = api.repositories()[0];
+  };
+  const setPath = async (file: string) => {
+    const old = repo;
+    await vscode.workspace.getConfiguration('pyn').update('path', file, vscode.ConfigurationTarget.Global);
+    await reopened(old);
+  };
+  const dialogs = stubDialogs();
+  try {
+    api.cli.limits = { afterMs: 300, probeMs: 500, everyMs: 800 };
+    fs.writeFileSync(flag, '');
+    await setPath(wrapper('pyn-a'));
+    await until(repo, 'the repository to start', () => repo.started);
+
+    fs.writeFileSync(flag, 'silent');
+    const started = Date.now();
+    await command('pyn.lock', repo.uriOf(HERO));
+    assert.ok(Date.now() - started < 8000, 'the lock did not wait for ever');
+    assert.ok(dialogs.calls.some((c) => c.method === 'showErrorMessage' && c.text.includes('is not answering')), JSON.stringify(dialogs.calls));
+    assert.ok(!held().some((l) => l.path === HERO), 'nothing was locked');
+
+    dialogs.calls.length = 0;
+    await setPath(wrapper('pyn-b'));
+    assert.equal(repo.started, false, 'a repository that cannot reach its server is not dropped');
+    assert.equal(api.repositories().length, 1);
+    for (let i = 0; i < 100 && !dialogs.calls.some((c) => c.method === 'showErrorMessage'); i++) await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 3; i++) await repo.refresh().catch(() => undefined);
+    const told = dialogs.calls.filter((c) => c.method === 'showErrorMessage' && c.text.includes('is not answering'));
+    assert.equal(told.length, 1, `told once: ${JSON.stringify(dialogs.calls)}`);
+    fs.writeFileSync(flag, '');
+    await command('pyn.refresh');
+    assert.equal(repo.started, true, 'it comes back without a reload');
+    assert.equal(repo.me, 'alice');
+
+    dialogs.calls.length = 0;
+    fs.writeFileSync(flag, 'slow');
+    await command('pyn.update', repo);
+    const waiting = dialogs.calls.filter((c) => c.method === 'showWarningMessage' && c.text.includes('still waiting'));
+    assert.equal(waiting.length, 1, JSON.stringify(dialogs.calls));
+    noErrors(dialogs.calls);
+  } finally {
+    api.cli.limits = limits;
+    dialogs.restore();
+    delete process.env.REAL;
+    const old = repo;
+    await vscode.workspace.getConfiguration('pyn').update('path', original ?? env('PYN_BIN'), vscode.ConfigurationTarget.Global);
+    await reopened(old);
+    await until(repo, 'the repository to start again', () => repo.started, 20000).catch(() => undefined);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
