@@ -5,6 +5,7 @@ import {
   branchName,
   branchNameError,
   branchPicks,
+  bodyMarkdown,
   branchTitle,
   checkoutArgs,
   detachArgs,
@@ -12,6 +13,7 @@ import {
   fileRevisions,
   getArgs,
   historyKey,
+  moreMark,
   numberedPath,
   publishArgs,
   refLabel,
@@ -207,4 +209,14 @@ test('a detached HEAD takes its commit from the CLI, and falls back to the remem
   assert.equal(detachedCommit({ branch: null }), undefined);
   assert.equal(detachedCommit({ branch: 'main', detached: false, head }, 'old'), undefined);
   assert.equal(detachedCommit({ head }, 'old'), undefined);
+});
+
+test('a commit with a description is marked and its text is shown without loading images', () => {
+  assert.equal(moreMark({}), '');
+  assert.equal(moreMark({ body: ' \n' }), '');
+  assert.equal(moreMark({ body: 'Why.' }), '…');
+  assert.equal(bodyMarkdown({}), '');
+  assert.equal(bodyMarkdown({ body: 'One.\n\n- two\n' }), 'One.\n\n- two');
+  assert.equal(bodyMarkdown({ body: '![x](https://example.com/x.png) $(bug)' }), '\\![x](https://example.com/x.png) \\$(bug)');
+  assert.ok(bodyMarkdown({ body: 'a'.repeat(9000) }).endsWith('…'));
 });
