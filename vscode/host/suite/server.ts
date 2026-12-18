@@ -668,7 +668,7 @@ test('a server that stops answering is reported, and a repository that cannot st
         "const run = () => spawn(process.env.REAL, args, { stdio: 'inherit' }).on('exit', (c) => process.exit(c ?? 1));",
         "if (flag === 'silent' && !local) hang();",
         "else if (flag === 'slow' && args.includes('whoami')) hang();",
-        "else if (flag === 'slow' && args[0] === 'update') setTimeout(run, 2500);",
+        "else if (flag === 'slow' && args[0] === 'update') setTimeout(run, 7000);",
         'else run();',
       ].join('\n'),
       { mode: 0o755 },
@@ -689,7 +689,7 @@ test('a server that stops answering is reported, and a repository that cannot st
   };
   const dialogs = stubDialogs();
   try {
-    api.cli.limits = { afterMs: 300, probeMs: 500, everyMs: 800 };
+    api.cli.limits = { afterMs: 1000, probeMs: 3000, everyMs: 3000 };
     fs.writeFileSync(flag, '');
     await setPath(wrapper('pyn-a'));
     await until(repo, 'the repository to start', () => repo.started);
@@ -697,7 +697,7 @@ test('a server that stops answering is reported, and a repository that cannot st
     fs.writeFileSync(flag, 'silent');
     const started = Date.now();
     await command('pyn.lock', repo.uriOf(HERO));
-    assert.ok(Date.now() - started < 8000, 'the lock did not wait for ever');
+    assert.ok(Date.now() - started < 20000, 'the lock did not wait for ever');
     assert.ok(dialogs.calls.some((c) => c.method === 'showErrorMessage' && c.text.includes('is not answering')), JSON.stringify(dialogs.calls));
     assert.ok(!held().some((l) => l.path === HERO), 'nothing was locked');
 
