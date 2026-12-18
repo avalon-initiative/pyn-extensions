@@ -2,8 +2,8 @@
 
 Locks for the files that cannot be merged (art, audio, models, scenes), inside the Godot editor.
 
-**Status: early.** The add-on adds a **Locks** dock that lists who holds what. Locking from the editor is not built yet,
-and there is no release. Help is welcome: see [#4](https://github.com/avalon-initiative/pyn-extensions/issues/4).
+**Status: early.** The add-on adds a **Locks** dock that lists who holds what, and **Lock** and **Unlock** in the
+FileSystem dock's right-click menu. There is no release. Help is welcome: see [#4](https://github.com/avalon-initiative/pyn-extensions/issues/4).
 
 ## Try it
 
@@ -20,6 +20,12 @@ The Locks dock (lower left) shows `art/enemy.png` held by bob. Change it from a 
 python3 scripts/devserver.py run bob unlock art/enemy.png
 ```
 
+Right-click files in the FileSystem dock (one or several): free exclusive files offer **pyn: Lock**, your own locks
+**pyn: Unlock**, and a file someone else holds shows **pyn: locked by <name>** (it explains when the lease ends; there is no
+forced unlock). Shared files get nothing. A refused lock shows a notification; a success is quiet and the dock refreshes. If a
+file changed on the server since your copy, the add-on only says so for now; choose a side with `pyn lock --keep-mine` or
+`--take-theirs` in a terminal. The menu needs Godot 4.4 or later.
+
 In a pyn project of your own, copy `addons/pyn/` into its `addons/` folder, enable **pyn** under Project Settings, Plugins,
 and sign in once with `pyn login`. If `pyn` is not on your `PATH`, set `pyn/cli_path` in Editor Settings.
 
@@ -29,7 +35,9 @@ and sign in once with `pyn login`. If `pyn` is not on your `PATH`, set `pyn/cli_
 | --- | --- |
 | `addons/pyn/pyn_client.gd` | runs the CLI and reads its JSON; no UI |
 | `addons/pyn/lock_dock.gd` | the dock; reads on a thread |
-| `addons/pyn/plugin.gd` | adds the dock to the editor |
+| `addons/pyn/lock_service.gd` | lock state cache and lock and unlock actions on a thread; no UI |
+| `addons/pyn/lock_menu.gd` | the FileSystem dock's right-click entries |
+| `addons/pyn/plugin.gd` | adds the dock and menu to the editor |
 
 The sample project links to `addons/pyn/` here, so edit these files and reload the plugin to see a change (on Windows
 without symlink rights it is a copy: run `make godot` again).

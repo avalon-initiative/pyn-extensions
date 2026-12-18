@@ -28,14 +28,32 @@ func locks() -> Dictionary:
 	return run(["locks"])
 
 
-func run(args: Array) -> Dictionary:
+func files() -> Dictionary:
+	return run(["files"])
+
+
+func whoami() -> Dictionary:
+	return run(["whoami"])
+
+
+## Paths are relative to the project folder, where the CLI runs.
+func lock(path: String) -> Dictionary:
+	return run(["lock"], path)
+
+
+func unlock(path: String) -> Dictionary:
+	return run(["unlock"], path)
+
+
+func run(args: Array, path := "") -> Dictionary:
 	var output: Array = []
-	var exit_code := OS.execute(cli, args + ["--json"], output)
+	# After "--" a file name that starts with "-" is not read as an option
+	var exit_code := OS.execute(cli, args + ["--json"] + ([] if path.is_empty() else ["--", path]), output)
 	return parse(exit_code, "" if output.is_empty() else output[0])
 
 
-static func failure(code: String, message: String) -> Dictionary:
-	return {"ok": false, "code": code, "message": message}
+static func failure(code: String, message: String, lock := {}) -> Dictionary:
+	return {"ok": false, "code": code, "message": message, "lock": lock}
 
 
 static func parse(exit_code: int, stdout: String) -> Dictionary:
@@ -48,7 +66,7 @@ static func parse(exit_code: int, stdout: String) -> Dictionary:
 	if int(data.get("version", 0)) > DOCUMENT_VERSION:
 		return failure("old_addon", "This add-on is too old for the installed pyn CLI.")
 	if data.has("error"):
-		return failure(data.error.code, data.error.message)
+		return failure(data.error.code, data.error.message, data.error.get("lock", {}))
 	if exit_code != 0:
 		return failure("error", "pyn failed (exit %d)." % exit_code)
 	return {"ok": true, "data": data}
@@ -82,3 +100,78 @@ static func to_res_path(repo_path: String, prefix: String) -> String:
 	if not repo_path.begins_with(prefix):
 		return ""
 	return "res://" + repo_path.trim_prefix(prefix)
+
+
+enum State { SHARED, FREE, YOURS, TAKEN }
+
+
+## One file of `pyn files --json` as {state, owner, expires_at}, seen from `user`.
+static func classify(entry: Dictionary, user: String) -> Dictionary:
+	var lock = entry.get("lock")
+	var info := {"state": State.SHARED, "owner": "", "expires_at": ""}
+	if entry.get("mode", "") != "exclusive":
+		return info
+	if not lock is Dictionary:
+		info.state = State.FREE
+		return info
+	# A public repository shows no owner to someone without a role
+	info.owner = lock.get("owner", "")
+	info.expires_at = lock.get("expires_at", "")
+	# An agent's lock carries the account's name too; `yours` tells them apart where the CLI sends it
+	var yours: bool = lock.get("yours", info.owner == user and not user.is_empty())
+	info.state = State.YOURS if yours else State.TAKEN
+	return info
+
+
+## res:// path -> classify() for the files of `pyn files --json` inside the project.
+static func lock_states(files_doc: Dictionary, user: String, prefix: String) -> Dictionary:
+	var states := {}
+	for entry in files_doc.get("files", []):
+		var path := to_res_path(entry.get("path", ""), prefix)
+		if not path.is_empty():
+			states[path] = classify(entry, user)
+	return states
+
+
+## What the menu offers for the selected res:// paths: files to lock, files to unlock, and others' locks.
+static func menu_choices(paths: PackedStringArray, states: Dictionary) -> Dictionary:
+	var choices := {"lock": [], "unlock": [], "taken": []}
+	for path in paths:
+		var info: Dictionary = states.get(path, {})
+		match info.get("state", State.SHARED):
+			State.FREE:
+				choices.lock.append(path)
+			State.YOURS:
+				choices.unlock.append(path)
+			State.TAKEN:
+				choices.taken.append(path)
+	return choices
+
+
+## The path the CLI takes: relative to the project folder.
+static func cli_path(res_path: String) -> String:
+	return res_path.trim_prefix("res://")
+
+
+## "2030-01-01T20:00:00Z" as "2030-01-01 20:00 UTC".
+static func utc_text(timestamp: String) -> String:
+	return timestamp.substr(0, 16).replace("T", " ") + " UTC"
+
+
+## Who holds a file, from a classify() result.
+static func holder_text(path: String, info: Dictionary) -> String:
+	var who: String = info.owner if not info.owner.is_empty() else "someone"
+	var until: String = " until " + utc_text(info.expires_at) if not info.expires_at.is_empty() else ""
+	return "%s is locked by %s%s." % [cli_path(path), who, until]
+
+
+## What to tell the user about a failed or unfinished lock or unlock of one file.
+static func describe(path: String, result: Dictionary) -> String:
+	var name := cli_path(path)
+	if result.ok:
+		if result.data.has("needs_resolve"):
+			return "%s changed on the server since your copy. Choosing a side is not supported here yet: run pyn lock --keep-mine or --take-theirs in a terminal." % name
+		return ""
+	if result.code == "lock_held" and not result.lock.is_empty():
+		return holder_text(path, {"owner": result.lock.get("owner", ""), "expires_at": result.lock.get("expires_at", "")})
+	return result.message

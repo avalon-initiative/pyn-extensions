@@ -4,6 +4,9 @@ extends VBoxContainer
 
 const PynClient := preload("pyn_client.gd")
 
+## Emitted on the main thread when a read finished.
+signal reloaded
+
 var client: PynClient
 var tree := Tree.new()
 var message := Label.new()
@@ -62,6 +65,7 @@ func _show(result: Dictionary) -> void:
 		_thread.wait_to_finish()
 		_thread = null
 	button.disabled = false
+	reloaded.emit()
 	tree.clear()
 	if not result.ok:
 		message.text = result.message
