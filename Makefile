@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help check check-vscode check-schemas dev dev-down godot check-godot check-godot-live
+.PHONY: help check check-vscode check-schemas dev dev-down godot check-godot check-godot-live check-vscode-live
 
 PYTHON ?= python3
 GODOT ?= godot
@@ -39,3 +39,6 @@ check-godot: ## Godot add-on: unit tests (GODOT=path/to/godot)
 check-godot-live: ## Godot add-on against the running dev server
 	$(PYTHON) -I scripts/devserver.py godot --headless --import
 	$(PYTHON) -I scripts/devserver.py godot --headless -s $(CURDIR)/godot/tests/live.gd
+
+check-vscode-live: ## VS Code extension in a real VS Code against the dev server (VSCODE_VERSION, XVFB="xvfb-run -a")
+	cd vscode && npm ci --no-audit --no-fund && npm run bundle && npx tsc -p . && $(XVFB) node out/host/run.js

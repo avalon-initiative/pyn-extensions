@@ -49,6 +49,11 @@ export class Cli {
     });
   }
 
+  // A failure nobody awaits (a background refresh) still reaches the output channel.
+  report(e: unknown): void {
+    this.log(`error: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   async json<T>(cwd: string, args: string[]): Promise<T> {
     const r = await this.run(cwd, ['--json', ...args]);
     let parsed: { doc?: T; error?: CliError };

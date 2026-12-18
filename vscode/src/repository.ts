@@ -178,6 +178,16 @@ export class Repository implements vscode.Disposable {
     this.timer = seconds > 0 ? setInterval(() => this.scheduleRefresh(0), seconds * 1000) : undefined;
   }
 
+  groups(): Record<'merge' | 'staged' | 'changes' | 'incoming' | 'outgoing', readonly vscode.SourceControlResourceState[]> {
+    return {
+      merge: this.mergeGroup.resourceStates,
+      staged: this.stagedGroup.resourceStates,
+      changes: this.workingGroup.resourceStates,
+      incoming: this.incomingGroup.resourceStates,
+      outgoing: this.outgoingGroup.resourceStates,
+    };
+  }
+
   uriOf(rel: string): vscode.Uri {
     return vscode.Uri.file(path.join(this.root, rel));
   }
@@ -330,8 +340,7 @@ export class Repository implements vscode.Disposable {
     if (this.pending) clearTimeout(this.pending);
     this.pending = setTimeout(() => {
       this.pending = undefined;
-      // The CLI's error is in the output channel.
-      void this.refresh().catch(() => undefined);
+      void this.refresh().catch((e) => this.cli.report(e));
     }, delay);
   }
 
@@ -344,8 +353,7 @@ export class Repository implements vscode.Disposable {
       this.refreshing = undefined;
       if (this.again) {
         this.again = false;
-        // The CLI's error is in the output channel.
-      void this.refresh().catch(() => undefined);
+        void this.refresh().catch((e) => this.cli.report(e));
       }
     });
     return this.refreshing;
