@@ -322,6 +322,7 @@ test('Commit reads what is staged again, so files staged in a terminal are the o
     dialogs.restore();
   }
   await command('pyn.push', repo);
+  fs.rmSync(path.join(root(), other), { force: true });
 });
 
 test('Commit stops when it cannot read the staged files', async () => {
@@ -626,6 +627,10 @@ test('Accept Current and Incoming ask before they replace a merge done by hand, 
 test('an editor or a notebook with unsaved changes counts as an edit before a checkout', async () => {
   const rel = `notebook-${id}.ipynb`;
   fs.writeFileSync(path.join(root(), rel), JSON.stringify({ cells: [], metadata: {}, nbformat: 4, nbformat_minor: 5 }));
+  pyn('alice', 'add', '--', rel);
+  pyn('alice', 'commit', `--message=Add ${rel}`);
+  await repo.refresh();
+  assert.deepEqual([paths(repo, repo.groups().changes), paths(repo, repo.groups().staged), paths(repo, repo.groups().merge)], [[], [], []], 'the only edit is the one in the editor');
   const dialogs = stubDialogs();
   try {
     const nb = await vscode.workspace.openNotebookDocument(repo.uriOf(rel));
