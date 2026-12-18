@@ -20,6 +20,7 @@ import {
   committedBase,
   hasOwnCommits,
   isNoServer,
+  mergingNow,
   isTimeout,
   editedSinceMerge,
   hasConflictMarkers,
@@ -132,6 +133,12 @@ export class Repository implements vscode.Disposable {
   local = false;
   // False when the CLI refuses `commit --amend` on a pyn server workspace.
   amend = false;
+  // False when the CLI has no `pull` on a pyn server workspace: Pull stays hidden.
+  pull = false;
+  // False when the CLI cannot give up a pull in progress (`pull --abort`).
+  abort = false;
+  // True while a merge waits for its commit: conflicts in Merge Changes, or all resolved and staged.
+  merging = false;
   branches?: BranchDoc;
   // The detached HEAD's commit: the status `head`, or what the extension checked out when the CLI names none.
   detachedAt?: string;
@@ -275,12 +282,14 @@ export class Repository implements vscode.Disposable {
 
   private async boot(): Promise<void> {
     await this.identify();
-    [this.history, this.renew, this.resolve, this.local, this.amend] = await Promise.all([
+    [this.history, this.renew, this.resolve, this.local, this.amend, this.pull, this.abort] = await Promise.all([
       this.supportsHistory(),
       this.supportsFlag('lock', '--renew'),
       this.supportsFlag('lock', '--keep-mine'),
       this.supportsFlag('get', '--commit', 'HEAD'),
       this.supportsAmend(),
+      this.supportsPull(),
+      this.supportsFlag('pull', '--abort'),
     ]);
     await this.readState();
     if (!this.serverless) this.watchLocks();
@@ -356,6 +365,15 @@ export class Repository implements vscode.Disposable {
     try {
       const r = await this.cli.run(this.root, [...args, '--help']);
       return r.code !== 129;
+    } catch {
+      return false;
+    }
+  }
+
+  // `pull --help` answers (exit 0) only where the command exists; an unknown command is not a usage error.
+  private async supportsPull(): Promise<boolean> {
+    try {
+      return (await this.cli.run(this.root, ['pull', '--help'])).code === 0;
     } catch {
       return false;
     }
@@ -483,6 +501,7 @@ export class Repository implements vscode.Disposable {
     this.workingGroup.resourceStates = toRes(this.changes.working, false);
     this.incomingGroup.resourceStates = this.changes.incoming.map((c) => new Resource(this, c, false, true));
     this.outgoingGroup.resourceStates = this.changes.outgoing.map((c) => new Resource(this, c, false, false, true));
+    this.merging = mergingNow(this.changes.merge.length, this.changes.staged.length, this.merging);
     await this.noteMerge();
     this.scm.count = this.changes.merge.length + this.changes.staged.length + this.changes.working.length;
     this.updateStatusBar();

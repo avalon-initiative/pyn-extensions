@@ -318,8 +318,9 @@ export function lockHolderText(state: PathState, when: (iso: string) => string):
 }
 
 // `--message=` keeps a message that starts with `-` from being read as an option.
+// An empty message is only for a merge commit, where the CLI writes its own.
 export function commitArgs(message: string, all = false): string[] {
-  return ['commit', `--message=${message}`, ...(all ? ['-a', '-u'] : [])];
+  return ['commit', ...(message ? [`--message=${message}`] : []), ...(all ? ['-a', '-u'] : [])];
 }
 
 // An empty message keeps the tip's (`--no-edit`); either form keeps the CLI from opening an editor.
@@ -525,4 +526,58 @@ export function acceptText(side: 'Current' | 'Incoming', paths: readonly string[
 // Whether `now` is what the merge wrote: conflict markers still there and the content as first seen.
 export function editedSinceMerge(now: string, baseline: string | undefined, markers: boolean): boolean {
   return !markers || (baseline !== undefined && baseline !== now);
+}
+
+// Whether a merge awaits its commit: files in Merge Changes, or all of them resolved and staged since.
+export function mergingNow(inMerge: number, staged: number, was: boolean): boolean {
+  return inMerge > 0 || (was && staged > 0);
+}
+
+// The server has commits this branch lacks and the branch has commits the server lacks: a push is refused.
+// A file only the server has counts as new here, not behind, so the incoming files count too.
+export function diverged(status: Pick<StatusDoc, 'counts' | 'unpublished_commits'>, incoming: number): boolean {
+  return ((status.counts.behind ?? 0) > 0 || incoming > 0) && (status.unpublished_commits ?? 0) > 0;
+}
+
+export interface PullState {
+  merging: boolean;
+  abortable: boolean;
+  branch: string | null | undefined;
+  noUpstream: string | undefined;
+  staged: readonly Change[];
+  working: readonly Change[];
+  incoming: readonly Change[];
+  // Incoming paths with changes in an editor that are not saved.
+  unsaved: readonly string[];
+}
+
+export function mergeFirstText(abortable: boolean): string {
+  return `A merge is in progress. Resolve the files in Merge Changes and commit${abortable ? ', or abort the merge' : ''}, then try again.`;
+}
+
+// Why `pyn pull` cannot start, from the state the person saw: the CLI refuses these too, and says it less plainly.
+export function pullBlock(s: PullState): string | undefined {
+  if (s.merging) return mergeFirstText(s.abortable);
+  if (s.branch === null) return 'Pull needs a branch: this is a detached HEAD.';
+  if (s.noUpstream) return `Pull needs "${s.noUpstream}" on the server: publish the branch first.`;
+  if (s.staged.length) return `Pull needs your staged changes committed or unstaged first: ${names(s.staged.map((c) => c.path))}.`;
+  const incoming = new Set(s.incoming.map((c) => c.path));
+  const edited = s.working.filter((c) => c.kind !== 'untracked' && incoming.has(c.path)).map((c) => c.path);
+  if (edited.length) return `Pull would overwrite your changes to ${names(edited)}. Commit or discard them first.`;
+  if (s.unsaved.length) return `Save or revert the unsaved changes in ${names(s.unsaved)} first: pull updates ${s.unsaved.length === 1 ? 'it' : 'them'}.`;
+  return undefined;
+}
+
+export function pullConflictText(paths: readonly string[]): string {
+  return `Pull stopped: ${names(paths)} ${paths.length === 1 ? 'conflicts' : 'conflict'}. Resolve ${paths.length === 1 ? 'it' : 'them'} in Merge Changes, commit, then Sync again. Nothing was pushed.`;
+}
+
+export function divergedText(branch: string | null | undefined): string {
+  return `The server has commits ${branch ? `on "${branch}" ` : ''}that you do not have, so the push was refused. Pull them first, then push?`;
+}
+
+// What the CLI said, for a message: its last lines, which hold the reason.
+export function failureText(stderr: string, stdout: string): string {
+  const lines = (stderr.trim() || stdout.trim()).split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.slice(-4).join('\n');
 }

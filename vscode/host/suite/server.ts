@@ -737,6 +737,223 @@ test('an editor or a notebook with unsaved changes counts as an edit before a ch
   }
 });
 
+const bobPushes = (rel: string, text: string, message: string) => {
+  pyn('bob', 'update');
+  write(env('PYN_BOB_DIR'), rel, text);
+  pyn('bob', 'add', '.');
+  pyn('bob', 'commit', `--message=${message}`);
+  pyn('bob', 'push');
+};
+const bothAhead = (rel: string) =>
+  until(repo, 'both sides ahead', () => repo.status.unpublished_commits === 1 && paths(repo, repo.groups().incoming).includes(rel)).catch((e) => {
+    const seen = { unpublished: repo.status.unpublished_commits, counts: repo.status.counts, incoming: paths(repo, repo.groups().incoming) };
+    throw new Error(`${e.message}: ${JSON.stringify(seen)}`);
+  });
+const read = (rel: string) => fs.readFileSync(path.join(root(), rel), 'utf8');
+const texts = (calls: { method: string; text: string }[], method: string) => calls.filter((c) => c.method === method).map((c) => c.text);
+
+test('Pull brings in what bob pushed and leaves nothing behind', async () => {
+  const rel = `pull/${id}-clean.txt`;
+  pyn('alice', 'push');
+  await repo.refresh();
+  bobPushes(rel, 'from bob\n', 'Bob adds a file to pull');
+  await until(repo, 'the incoming file', () => paths(repo, repo.groups().incoming).includes(rel));
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.pull', repo);
+    assert.equal(read(rel), 'from bob\n');
+    assert.deepEqual(paths(repo, repo.groups().incoming), []);
+    assert.equal(repo.status.counts.behind ?? 0, 0);
+    assert.deepEqual(dialogs.calls, []);
+  } finally {
+    dialogs.restore();
+  }
+});
+
+test('Pull stops before it starts when a local edit is in its way, and the edit stays', async () => {
+  const rel = `pull/${id}-edit.txt`;
+  bobPushes(rel, 'one\n', 'Base of an edit');
+  await command('pyn.pull', repo);
+  write(root(), rel, 'mine\n');
+  await until(repo, 'the edit in Changes', () => paths(repo, repo.groups().changes).includes(rel));
+  bobPushes(rel, 'two\n', 'Bob changes it too');
+  await until(repo, 'the incoming change', () => paths(repo, repo.groups().incoming).includes(rel));
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.pull', repo);
+    assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => t.includes(`overwrite your changes to ${rel}`)), JSON.stringify(dialogs.calls));
+    assert.equal(read(rel), 'mine\n');
+    assert.ok(paths(repo, repo.groups().incoming).includes(rel), 'still behind');
+
+    dialogs.calls.length = 0;
+    write(root(), rel, 'one\n');
+    await until(repo, 'the edit gone', () => !paths(repo, repo.groups().changes).includes(rel));
+    const doc = await vscode.workspace.openTextDocument(repo.uriOf(rel));
+    await vscode.window.showTextDocument(doc);
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(doc.uri, new vscode.Position(0, 0), 'typed ');
+    await vscode.workspace.applyEdit(edit);
+    assert.equal(doc.isDirty, true);
+    await command('pyn.pull', repo);
+    assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => t.includes('unsaved changes')), JSON.stringify(dialogs.calls));
+    assert.equal(read(rel), 'one\n');
+    assert.equal(doc.getText(), 'typed one\n', 'the unsaved text stays');
+    await command('workbench.action.files.revert');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+    dialogs.calls.length = 0;
+    const other = `pull/${id}-other.txt`;
+    write(root(), other, 'untouched\n');
+    await until(repo, 'a new file', () => paths(repo, repo.groups().changes).includes(other));
+    await command('pyn.pull', repo);
+    assert.equal(read(rel), 'two\n');
+    assert.equal(read(other), 'untouched\n', 'an edit the pull does not touch stays');
+    noErrors(dialogs.calls);
+    fs.rmSync(path.join(root(), other));
+  } finally {
+    dialogs.restore();
+  }
+});
+
+test('Sync with commits on both sides pulls, merges and pushes', async () => {
+  const mine = `pull/${id}-mine.txt`;
+  const theirs = `pull/${id}-theirs.txt`;
+  write(root(), mine, 'mine\n');
+  await stageAndCommit(`Alice adds ${mine}`);
+  bobPushes(theirs, 'theirs\n', 'Bob adds a file meanwhile');
+  await bothAhead(theirs);
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.sync', repo);
+    assert.equal(read(theirs), 'theirs\n');
+    assert.equal(repo.status.unpublished_commits, 0, `published: ${JSON.stringify(dialogs.calls)}`);
+    assert.equal(repo.status.counts.behind ?? 0, 0);
+    pyn('bob', 'update');
+    assert.equal(fs.readFileSync(path.join(env('PYN_BOB_DIR'), mine), 'utf8'), 'mine\n');
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+});
+
+test('Sync stops at a conflict, the merge is resolved in the editor, and Sync again pushes', async () => {
+  const rel = `pull/${id}-conflict.txt`;
+  bobPushes(rel, 'one\ntwo\nthree\n', 'Base of a conflict');
+  await command('pyn.pull', repo);
+  write(root(), rel, 'one\nALICE\nthree\n');
+  await stageAndCommit('Alice side');
+  bobPushes(rel, 'one\nBOB\nthree\n', 'Bob side');
+  await bothAhead(rel);
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.sync', repo);
+    assert.deepEqual(paths(repo, repo.groups().merge), [rel]);
+    assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => /Resolve it in Merge Changes, commit, then Sync again/.test(t)), JSON.stringify(dialogs.calls));
+    assert.equal(repo.status.unpublished_commits, 1, 'nothing was pushed');
+    pyn('bob', 'update');
+    assert.equal(fs.readFileSync(path.join(env('PYN_BOB_DIR'), rel), 'utf8'), 'one\nBOB\nthree\n', 'the server still has bob\'s side');
+
+    dialogs.calls.length = 0;
+    await command('pyn.sync', repo);
+    assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => t.includes('merge is in progress')), 'Sync mid-merge says so');
+    assert.equal(repo.status.unpublished_commits, 1);
+
+    const doc = await vscode.workspace.openTextDocument(repo.uriOf(rel));
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), 'one\nALICE AND BOB\nthree\n');
+    await vscode.workspace.applyEdit(edit);
+    await doc.save();
+    await command('pyn.stage', resource(repo.groups().merge, rel));
+    assert.equal(repo.merging, true);
+    dialogs.calls.length = 0;
+    const empty = stubDialogs({ showInputBox: '' });
+    try {
+      repo.scm.inputBox.value = '';
+      await command('pyn.commit', repo);
+      assert.ok(empty.calls.some((c) => c.method === 'showInputBox'), 'the empty message is asked about');
+      assert.equal(empty.calls.filter((c) => c.method === 'showErrorMessage').length, 0, JSON.stringify(empty.calls));
+    } finally {
+      empty.restore();
+    }
+    await until(repo, 'the merge commit', () => !repo.merging && repo.status.unpublished_commits === 2);
+    assert.match(await repo.lastMessage(), /^Merge/);
+    await command('pyn.sync', repo);
+    assert.equal(repo.status.unpublished_commits, 0);
+    pyn('bob', 'update');
+    assert.equal(fs.readFileSync(path.join(env('PYN_BOB_DIR'), rel), 'utf8'), 'one\nALICE AND BOB\nthree\n');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  } finally {
+    dialogs.restore();
+  }
+});
+
+test('a refused push offers Pull and Push, and nothing is pushed until it is chosen', async () => {
+  const mine = `pull/${id}-refused.txt`;
+  const theirs = `pull/${id}-after.txt`;
+  write(root(), mine, 'mine\n');
+  await stageAndCommit(`Alice adds ${mine}`);
+  bobPushes(theirs, 'theirs\n', 'Bob pushes first');
+  await bothAhead(theirs);
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.push', repo);
+    const offered = texts(dialogs.calls, 'showWarningMessage').find((t) => t.includes('do not have'));
+    assert.ok(offered, JSON.stringify(dialogs.calls));
+    assert.equal(repo.status.unpublished_commits, 1, 'dismissed: nothing was pushed');
+    assert.ok(!fs.existsSync(path.join(root(), theirs)), 'dismissed: nothing was pulled');
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+  const choose = stubDialogs({ showWarningMessage: 'Pull and Push' });
+  try {
+    await command('pyn.push', repo);
+    assert.equal(read(theirs), 'theirs\n');
+    assert.equal(repo.status.unpublished_commits, 0);
+    pyn('bob', 'update');
+    assert.equal(fs.readFileSync(path.join(env('PYN_BOB_DIR'), mine), 'utf8'), 'mine\n');
+    noErrors(choose.calls);
+  } finally {
+    choose.restore();
+  }
+});
+
+test('Abort Merge puts the files back after a pull that conflicted', async () => {
+  const rel = `pull/${id}-abort.txt`;
+  bobPushes(rel, 'one\ntwo\nthree\n', 'Base of an abort');
+  await command('pyn.pull', repo);
+  write(root(), rel, 'one\nALICE\nthree\n');
+  await stageAndCommit('Alice side of an abort');
+  bobPushes(rel, 'one\nBOB\nthree\n', 'Bob side of an abort');
+  await bothAhead(rel);
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.pull', repo);
+    assert.deepEqual(paths(repo, repo.groups().merge), [rel]);
+    assert.equal(repo.merging, true);
+    await command('pyn.abortMerge', repo);
+    assert.equal(repo.merging, true, 'dismissed: the merge stays');
+    const yes = stubDialogs({ showWarningMessage: 'Abort Merge' });
+    try {
+      await command('pyn.abortMerge', repo);
+    } finally {
+      yes.restore();
+    }
+    assert.deepEqual(paths(repo, repo.groups().merge), []);
+    assert.equal(repo.merging, false);
+    assert.equal(read(rel), 'one\nALICE\nthree\n');
+    assert.equal(repo.status.unpublished_commits, 1, 'the commit stays');
+  } finally {
+    dialogs.restore();
+  }
+  await command('pyn.pull', repo);
+  write(root(), rel, 'one\nBOTH\nthree\n');
+  pyn('alice', 'add', '.');
+  pyn('alice', 'commit', '--message=Resolve an abort');
+  pyn('alice', 'push');
+  await repo.refresh();
+});
+
 test('a server that stops answering is reported, and a repository that cannot start is kept and comes back', async () => {
   const dir = tempDir();
   const flag = path.join(dir, 'flag');
