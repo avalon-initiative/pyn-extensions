@@ -124,7 +124,7 @@ export class Repository implements vscode.Disposable {
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
   private refreshing?: Promise<void>;
-  private again = false;
+  private next?: Promise<void>;
   private timer?: NodeJS.Timeout;
   private pending?: NodeJS.Timeout;
   private disposed = false;
@@ -344,17 +344,22 @@ export class Repository implements vscode.Disposable {
     }, delay);
   }
 
+  // A refresh that is running may have read the state before the caller's change, so a later caller gets the next one.
   refresh(): Promise<void> {
-    if (this.refreshing) {
-      this.again = true;
-      return this.refreshing;
-    }
+    if (this.next) return this.next;
+    if (!this.refreshing) return this.run();
+    this.next = this.refreshing
+      .catch(() => undefined)
+      .then(() => {
+        this.next = undefined;
+        return this.run();
+      });
+    return this.next;
+  }
+
+  private run(): Promise<void> {
     this.refreshing = this.doRefresh().finally(() => {
       this.refreshing = undefined;
-      if (this.again) {
-        this.again = false;
-        void this.refresh().catch((e) => this.cli.report(e));
-      }
     });
     return this.refreshing;
   }

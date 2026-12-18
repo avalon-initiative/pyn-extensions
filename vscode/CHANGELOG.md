@@ -21,6 +21,7 @@
   "committed, not pushed" and has Push inline.
 - A detached HEAD shows its short hash in the status bar and the History view from the CLI's `head`, so it survives a reload
   and a checkout made from the command line. A CLI without `head` keeps the old behaviour.
+- A command run while a refresh is under way waits for fresh state, so Push and Sync no longer act on the previous branch.
 
 ## 0.1.2
 
