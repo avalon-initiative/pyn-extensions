@@ -15,7 +15,10 @@ import {
   amendSupported,
   changesOf,
   committedBase,
+  hasOwnCommits,
   isNoServer,
+  isTimeout,
+  timeoutText,
   recheckDue,
   serverlessCliText,
   StatusBarPart,
@@ -120,6 +123,8 @@ export class Repository implements vscode.Disposable {
   detachedAt?: string;
   historyKey = '';
   // The current branch while it has no upstream.
+  noUpstream?: string;
+  // The same branch when it has commits to publish: the CLI refuses to publish an empty one.
   unpublished?: string;
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
@@ -199,6 +204,13 @@ export class Repository implements vscode.Disposable {
     return rel.split(path.sep).join('/');
   }
 
+  // Whether `group` is one of this repository's resource groups, even an empty one.
+  hasGroup(group: unknown): boolean {
+    return [this.mergeGroup, this.stagedGroup, this.workingGroup, this.incomingGroup, this.outgoingGroup].includes(
+      group as vscode.SourceControlResourceGroup,
+    );
+  }
+
   stateOf(rel: string): PathState | undefined {
     return this.states.get(rel);
   }
@@ -235,7 +247,11 @@ export class Repository implements vscode.Disposable {
   }
 
   async start(): Promise<void> {
-    await this.identify();
+    try {
+      await this.identify();
+    } catch (e) {
+      throw await this.explain(e);
+    }
     [this.history, this.renew, this.resolve, this.local, this.amend] = await Promise.all([
       this.supportsHistory(),
       this.supportsFlag('lock', '--renew'),
@@ -247,11 +263,32 @@ export class Repository implements vscode.Disposable {
     if (!this.serverless) this.watchLocks();
   }
 
+  // `config get repo` fails (exit 128) while the workspace names no repository on a server.
+  private async names(): Promise<boolean> {
+    try {
+      return (await this.cli.run(this.root, ['config', 'get', 'repo'], undefined, { timed: true })).code === 0;
+    } catch {
+      return true;
+    }
+  }
+
+  // A CLI without serverless support answers `error`, not `no_server`, in a workspace that names no repository.
+  private async explain(e: unknown): Promise<unknown> {
+    if (isTimeout(e)) {
+      const server = await this.server().catch(() => '');
+      return new PynError(timeoutText(this.serverless ? '' : server), 'timeout');
+    }
+    if (e instanceof PynError && e.code === 'error' && !(await this.names()) && !(await this.cli.serverlessCapable())) {
+      return new PynError(serverlessCliText, 'cli_too_old', undefined, 128);
+    }
+    return e;
+  }
+
   // A repository with no server is not an error; any other failure is.
   private async identify(): Promise<void> {
     this.checkedAt = Date.now();
     try {
-      const who = await this.cli.json<{ user: string; repo?: string }>(this.root, ['whoami']);
+      const who = await this.cli.query<{ user: string; repo?: string }>(this.root, ['whoami']);
       this.me = who.user;
       this.repoName = who.repo ?? '';
       this.serverless = false;
@@ -277,7 +314,7 @@ export class Repository implements vscode.Disposable {
 
   private async supportsHistory(): Promise<boolean> {
     try {
-      this.branches = await this.cli.json<BranchDoc>(this.root, ['branch']);
+      this.branches = await this.cli.query<BranchDoc>(this.root, ['branch']);
       return true;
     } catch (e) {
       return !(e instanceof PynError && e.exit === 129);
@@ -287,7 +324,7 @@ export class Repository implements vscode.Disposable {
   // A flag the CLI lacks is a usage error (exit 129); `--help` after it keeps the probe free of side effects.
   async supportsFlag(...args: string[]): Promise<boolean> {
     try {
-      const r = await this.cli.run(this.root, [...args, '--help']);
+      const r = await this.cli.run(this.root, [...args, '--help'], undefined, { timed: true });
       return r.code !== 129;
     } catch {
       return false;
@@ -365,11 +402,19 @@ export class Repository implements vscode.Disposable {
   }
 
   private async doRefresh(): Promise<void> {
+    try {
+      await this.readState();
+    } catch (e) {
+      throw await this.explain(e);
+    }
+  }
+
+  private async readState(): Promise<void> {
     await this.recheckServer();
     const [status, files, branches] = await Promise.all([
-      this.cli.json<StatusDoc>(this.root, ['status']),
-      this.cli.json<{ files: FileEntry[] }>(this.root, ['files']),
-      this.history ? this.cli.json<BranchDoc>(this.root, ['branch']).catch(() => this.branches) : undefined,
+      this.cli.query<StatusDoc>(this.root, ['status']),
+      this.cli.query<{ files: FileEntry[] }>(this.root, ['files']),
+      this.history ? this.cli.query<BranchDoc>(this.root, ['branch']).catch(() => this.branches) : undefined,
     ]).catch((e) => {
       if (this.serverless && isNoServer(e)) throw new PynError(serverlessCliText, 'cli_too_old', undefined, 128);
       throw e;
@@ -377,7 +422,8 @@ export class Repository implements vscode.Disposable {
     this.status = status;
     this.detachedAt = detachedCommit(status, this.detachedAt);
     this.branches = branches;
-    this.unpublished = this.serverless ? undefined : unpublishedBranch(branches, status.branch);
+    this.noUpstream = this.serverless ? undefined : unpublishedBranch(branches, status.branch);
+    this.unpublished = hasOwnCommits(status) ? this.noUpstream : undefined;
     this.changes = changesOf(status, files.files, this.serverless);
     this.states = pathStates(files.files, status, this.me, this.serverless);
     const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
@@ -451,21 +497,21 @@ export class Repository implements vscode.Disposable {
   }
 
   async lock(rel: string): Promise<LockDoc> {
-    const doc = await this.cli.json<LockDoc>(this.root, ['lock', rel]);
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', '--', rel]);
     this.waiting.delete(rel);
     await this.refresh();
     return doc;
   }
 
   async keep(rel: string, side: 'mine' | 'theirs'): Promise<LockDoc> {
-    const doc = await this.cli.json<LockDoc>(this.root, ['lock', side === 'mine' ? '--keep-mine' : '--take-theirs', rel]);
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', side === 'mine' ? '--keep-mine' : '--take-theirs', '--', rel]);
     await this.refresh();
     return doc;
   }
 
   // No paths renews every lock the user holds in the repository.
   async renewLocks(paths: string[] = []): Promise<RenewDoc> {
-    const doc = await this.cli.json<RenewDoc>(this.root, ['lock', '--renew', ...paths]);
+    const doc = await this.cli.json<RenewDoc>(this.root, ['lock', '--renew', '--', ...paths]);
     await this.refresh();
     return { renewed: doc.renewed ?? [], at_limit: doc.at_limit ?? [] };
   }
@@ -503,7 +549,7 @@ export class Repository implements vscode.Disposable {
   }
 
   async unlock(rel: string): Promise<void> {
-    await this.cli.json(this.root, ['unlock', rel]);
+    await this.cli.json(this.root, ['unlock', '--', rel]);
     await this.refresh();
   }
 

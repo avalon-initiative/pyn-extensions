@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { PathState, lockGroups } from './model';
+import { PathState, lockGroups, lockTooltip } from './model';
 import { Repository } from './repository';
 
 type Node =
@@ -97,16 +97,6 @@ export class LocksView implements vscode.TreeDataProvider<Node>, vscode.Disposab
 
 function tooltip(state: PathState, waiting: boolean): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
-  md.appendMarkdown(`**${state.path}**\n\n`);
-  if (state.lock === 'free') md.appendMarkdown('$(person) Exclusive, nobody holds it. Lock it to edit.');
-  if (state.lock === 'mine') md.appendMarkdown('$(lock) You hold the lock.');
-  if (state.lock === 'other') md.appendMarkdown(`$(lock) Locked by **${state.owner}**.`);
-  if (state.expiresAt) md.appendMarkdown(`\n\nLease ends ${new Date(state.expiresAt).toLocaleString()}.`);
-  if (state.needsLock) md.appendMarkdown('\n\nYou changed it locally: lock it before pushing.');
-  if (state.needsResolve) {
-    md.appendMarkdown('\n\n$(warning) Edited on an older revision: keep mine or take theirs before committing.');
-  }
-  if (state.unpushed) md.appendMarkdown('\n\n$(cloud-upload) Committed, not pushed: the lock is waiting on the push.');
-  if (waiting) md.appendMarkdown("\n\n$(bell) You'll be told when it is free.");
+  lockTooltip(md, state, waiting, (iso) => new Date(iso).toLocaleString());
   return md;
 }

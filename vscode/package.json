@@ -2,7 +2,7 @@
   "name": "pyn",
   "displayName": "PYN",
   "description": "Version control for code and art: merge freely, lock deliberately. Source control, file locks and history for PYN.",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "publisher": "avalon-initiative",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
