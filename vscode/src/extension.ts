@@ -619,9 +619,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.publishBranch', guard((arg?: unknown) => push(arg, true))),
     vscode.commands.registerCommand('pyn.update', guard(update)),
     vscode.commands.registerCommand('pyn.sync', guard(async (arg?: unknown) => {
-      await update(arg);
       const repo = repoFor(arg);
-      if (repo && (repo.unpublished || repo.status.unpublished_commits > 0)) await push(repo);
+      if (!repo) return;
+      await repo.refresh();
+      // The CLI refuses `update` on a branch the server does not have.
+      if (!repo.unpublished) await update(repo);
+      if (repo.unpublished || repo.status.unpublished_commits > 0) await push(repo);
     })),
     vscode.commands.registerCommand('pyn.stage', guard(async (arg: unknown, more: unknown) => {
       const list = resources(arg, more).filter((r) => !r.incoming);

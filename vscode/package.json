@@ -214,6 +214,7 @@
     ],
     "menus": {
       "commandPalette": [
+        { "command": "pyn.publishBranch", "when": "pyn.publishable" },
         { "command": "pyn.stage", "when": "false" },
         { "command": "pyn.unstage", "when": "false" },
         { "command": "pyn.discard", "when": "false" },
@@ -223,8 +224,6 @@
         { "command": "pyn.unqueue", "when": "false" },
         { "command": "pyn.acceptCurrent", "when": "false" },
         { "command": "pyn.acceptIncoming", "when": "false" },
-        { "command": "pyn.push", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == outgoing && !pyn.publishable" },
-        { "command": "pyn.publishBranch", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == outgoing && pyn.publishable" },
         { "command": "pyn.acceptAllCurrent", "when": "pyn.active" },
         { "command": "pyn.acceptAllIncoming", "when": "pyn.active" },
         { "command": "pyn.commitAmend", "when": "pyn.amend" },
@@ -287,6 +286,8 @@
         { "command": "pyn.checkoutVersion", "group": "3_checkout@1", "when": "timelineItem == pyn:commit:readable" }
       ],
       "scm/resourceGroup/context": [
+        { "command": "pyn.publishBranch", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == outgoing && pyn.publishable" },
+        { "command": "pyn.push", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == outgoing && !pyn.publishable" },
         { "command": "pyn.stageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == changes" },
         { "command": "pyn.unstageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == staged" },
         { "command": "pyn.update", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == incoming" },
