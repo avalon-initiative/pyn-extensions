@@ -12,10 +12,12 @@ import {
   getArgs,
   historyKey,
   numberedPath,
+  publishArgs,
   refLabel,
   relativeTime,
   revisionState,
   shortId,
+  unpublishedBranch,
 } from '../src/history';
 import { Changes } from '../src/model';
 
@@ -174,4 +176,20 @@ test('history key follows branch, head, unpublished and behind', () => {
   assert.notEqual(k, historyKey(doc, 0, 1));
   assert.notEqual(k, historyKey({ ...doc, current: 'topic' }, 0, 0));
   assert.equal(shortId('18bbca9cd679b53d'), '18bbca9cd6');
+});
+
+test('a branch without ahead has no upstream and is published with --set-upstream', () => {
+  const doc = {
+    current: 'topic',
+    branches: [
+      { name: 'main', head: 'h1', ahead: 0 },
+      { name: 'topic', head: 'h2' },
+    ],
+  };
+  assert.equal(unpublishedBranch(doc, 'topic'), 'topic');
+  assert.equal(unpublishedBranch(doc, 'main'), undefined);
+  assert.equal(unpublishedBranch(doc, null), undefined);
+  assert.equal(unpublishedBranch(doc, 'gone'), undefined);
+  assert.equal(unpublishedBranch(undefined, 'topic'), undefined);
+  assert.deepEqual(publishArgs('topic'), ['push', '--set-upstream', 'origin', 'topic']);
 });

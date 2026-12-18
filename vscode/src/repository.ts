@@ -21,7 +21,7 @@ import {
   pathStates,
 } from './model';
 import { baseUri } from './base';
-import { BranchDoc, LogEntry, branchTitle, detachArgs, historyKey, shortId } from './history';
+import { BranchDoc, LogEntry, branchTitle, detachArgs, historyKey, shortId, unpublishedBranch } from './history';
 
 const LETTERS: Record<ChangeKind, string> = {
   modified: 'M',
@@ -106,6 +106,8 @@ export class Repository implements vscode.Disposable {
   // The commit the extension last detached HEAD at; the CLI's JSON names no detached commit.
   detachedAt?: string;
   historyKey = '';
+  // The current branch while it has no upstream.
+  unpublished?: string;
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
   private refreshing?: Promise<void>;
@@ -301,6 +303,7 @@ export class Repository implements vscode.Disposable {
     this.status = status;
     if (status.branch !== null) this.detachedAt = undefined;
     this.branches = branches;
+    this.unpublished = unpublishedBranch(branches, status.branch);
     this.changes = changesOf(status, files.files);
     this.states = pathStates(files.files, status, this.me);
     const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
@@ -335,12 +338,19 @@ export class Repository implements vscode.Disposable {
               arguments: [this],
             },
           ]),
-      {
-        command: 'pyn.sync',
-        title: `$(sync) ${behind}↓ ${ahead}↑`,
-        tooltip: `pyn: ${behind} file(s) behind the server, ${ahead} commit(s) to publish. Click to sync.`,
-        arguments: [this],
-      },
+      this.unpublished
+        ? {
+            command: 'pyn.publishBranch',
+            title: '$(cloud-upload) Publish Branch',
+            tooltip: `pyn: ${this.unpublished} is not on the server yet. Click to publish it.`,
+            arguments: [this],
+          }
+        : {
+            command: 'pyn.sync',
+            title: `$(sync) ${behind}↓ ${ahead}↑`,
+            tooltip: `pyn: ${behind} file(s) behind the server, ${ahead} commit(s) to publish. Click to sync.`,
+            arguments: [this],
+          },
       {
         command: 'workbench.view.scm',
         title: `$(lock) ${held}`,

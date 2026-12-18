@@ -136,6 +136,17 @@ export function revisionState(entry: LogEntry, numbered: boolean): string {
   return rev === undefined ? '' : `Revision ${rev}`;
 }
 
+// A branch with no upstream has no `ahead`; a detached HEAD or a CLI without `branch --json` never needs publishing.
+export function unpublishedBranch(doc: BranchDoc | undefined, current: string | null | undefined): string | undefined {
+  if (!doc || !current) return undefined;
+  const branch = doc.branches.find((b) => b.name === current);
+  return branch && branch.ahead === undefined ? current : undefined;
+}
+
+export function publishArgs(branch: string): string[] {
+  return ['push', '--set-upstream', 'origin', branch];
+}
+
 export function checkoutArgs(rel: string, commit: string): string[] {
   return ['checkout', '--yes', commit, '--', rel];
 }

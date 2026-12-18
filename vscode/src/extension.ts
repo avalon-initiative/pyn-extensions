@@ -9,7 +9,7 @@ import { ActiveFileStatus } from './activeFile';
 import { Resource, Repository } from './repository';
 import { HistoryNode, HistoryView } from './historyView';
 import { PynTimeline, RevisionItem, TIMELINE_ID, TIMELINE_LABEL } from './timeline';
-import { BranchDoc, branchName, branchNameError, branchPicks, checkoutArgs, refLabel, shortId } from './history';
+import { BranchDoc, branchName, branchNameError, branchPicks, checkoutArgs, publishArgs, refLabel, shortId } from './history';
 import {
   amendArgs,
   cliVersionProblem,
@@ -48,6 +48,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   const historyTree = vscode.window.createTreeView('pyn.history', { treeDataProvider: historyView });
   historyView.attach(historyTree);
   const prompted = new Set<string>();
+  const setPublishable = () =>
+    vscode.commands.executeCommand('setContext', 'pyn.publishable', repos.some((r) => r.unpublished !== undefined));
 
   context.subscriptions.push(
     output,
@@ -105,6 +107,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         break;
       }
       repo.onDidChange(() => {
+        void setPublishable();
         decorations.refresh();
         locksView.refresh();
         activeFile.update();
@@ -120,6 +123,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await vscode.commands.executeCommand('setContext', 'pyn.resolve', repos.some((r) => r.resolve));
     await vscode.commands.executeCommand('setContext', 'pyn.renew', repos.some((r) => r.renew));
     await vscode.commands.executeCommand('setContext', 'pyn.amend', repos.some((r) => r.amend));
+    await setPublishable();
     decorations.refresh();
     locksView.refresh();
     historyView.refresh();
@@ -375,10 +379,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     await repo.refresh();
   };
 
-  const push = async (arg?: unknown) => {
+  const push = async (arg?: unknown, publish = false) => {
     const repo = repoFor(arg);
     if (!repo) return;
     await repo.refresh();
+    const branch = repo.unpublished;
+    if (branch && !publish) {
+      const pick = await vscode.window.showWarningMessage(
+        `The branch "${branch}" is not on the server yet. Publish it to origin?`,
+        { modal: true },
+        'Publish Branch',
+      );
+      if (!pick) return;
+    }
     const needs = [...repo.states.values()].filter((s) => s.needsLock);
     const free = needs.filter((s) => s.lock === 'free');
     const blocked = needs.filter((s) => s.lock === 'other');
@@ -397,7 +410,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (!pick) return;
       for (const s of free) await repo.lock(s.path);
     }
-    if (await runRefusable(repo, 'Pushing', ['push'])) await repo.refresh();
+    const args = branch ? publishArgs(branch) : ['push'];
+    if (await runRefusable(repo, branch ? 'Publishing' : 'Pushing', args)) await repo.refresh();
   };
 
   // Unpublished commits only: published history is immutable.
@@ -601,12 +615,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     })),
     vscode.commands.registerCommand('pyn.commit', guard(commit)),
     vscode.commands.registerCommand('pyn.commitAmend', guard(amend)),
-    vscode.commands.registerCommand('pyn.push', guard(push)),
+    vscode.commands.registerCommand('pyn.push', guard((arg?: unknown) => push(arg))),
+    vscode.commands.registerCommand('pyn.publishBranch', guard((arg?: unknown) => push(arg, true))),
     vscode.commands.registerCommand('pyn.update', guard(update)),
     vscode.commands.registerCommand('pyn.sync', guard(async (arg?: unknown) => {
       await update(arg);
       const repo = repoFor(arg);
-      if (repo && repo.status.unpublished_commits > 0) await push(repo);
+      if (repo && (repo.unpublished || repo.status.unpublished_commits > 0)) await push(repo);
     })),
     vscode.commands.registerCommand('pyn.stage', guard(async (arg: unknown, more: unknown) => {
       const list = resources(arg, more).filter((r) => !r.incoming);

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A branch with no upstream shows Publish Branch in the status bar and the Source Control title, and publishes it with
+  `pyn push --set-upstream origin <branch>`. Push, Sync and commit with `pyn.pushAfterCommit` on such a branch ask once, then
+  do the same.
+
 ## 0.1.2
 
 Lock colours no longer look like edits or errors.
