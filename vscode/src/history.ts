@@ -1,6 +1,6 @@
 // Branches and history from `branch --json` and `log --json` (docs/cli-json.md in pyn); no vscode import.
 
-import { Changes } from './model';
+import { Changes, MarkdownSink } from './model';
 
 export interface Branch {
   name: string;
@@ -41,11 +41,35 @@ export function detachedCommit(
 
 const HOVER_LIMIT = 4000;
 
-// A commit's description as Markdown for a hover. Images stay links, so showing a message fetches nothing.
-export function bodyMarkdown(entry: { body?: string }): string {
+// A commit's description as plain text for a hover: it is never rendered as Markdown, so nothing in it is fetched or run.
+export function bodyText(entry: { body?: string }): string {
   const text = entry.body?.trim() ?? '';
-  const shown = text.length > HOVER_LIMIT ? `${text.slice(0, HOVER_LIMIT)}\n\n…` : text;
-  return shown.replace(/!(?=\[)/g, '\\!').replace(/\$(?=\()/g, '\\$');
+  return text.length > HOVER_LIMIT ? `${text.slice(0, HOVER_LIMIT)}\n\n…` : text;
+}
+
+// The hover of a commit. Only the syntax is Markdown; the author, message, description and state are escaped text.
+export function commitTooltip(
+  md: MarkdownSink,
+  entry: LogEntry,
+  state: string,
+  when: (iso: string) => string,
+): void {
+  md.appendMarkdown('$(account) **');
+  md.appendText(entry.author);
+  md.appendMarkdown('**, ');
+  md.appendText(when(entry.at));
+  md.appendMarkdown('\n\n');
+  md.appendText(entry.summary);
+  if (moreMark(entry)) {
+    md.appendMarkdown('\n\n');
+    md.appendText(bodyText(entry));
+  }
+  md.appendMarkdown('\n\n---\n\n$(git-commit) ');
+  md.appendText(shortId(entry.commit));
+  if (state) {
+    md.appendMarkdown(' · ');
+    md.appendText(state);
+  }
 }
 
 // After the author: `…` marks a commit that has more to read than its subject.
@@ -89,6 +113,7 @@ export function branchName(input: string): string {
 
 export function branchNameError(name: string, existing: readonly string[]): string | undefined {
   if (!name) return 'Please provide a branch name.';
+  if (name.startsWith('-')) return 'A branch name cannot start with "-".';
   if (existing.includes(name)) return `Branch "${name}" already exists.`;
   return undefined;
 }
@@ -186,7 +211,7 @@ export function detachArgs(commit: string, force = false): string[] {
 }
 
 export function getArgs(rel: string, ref: FileRef): string[] {
-  return ['get', rel, ...('revision' in ref ? ['--rev', String(ref.revision)] : ['--commit', ref.commit])];
+  return ['get', ...('revision' in ref ? ['--rev', String(ref.revision)] : ['--commit', ref.commit]), '--', rel];
 }
 
 // Changes when the branch, its head, or what is to publish or fetch does.

@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { PynApi } from '../../src/extension';
 import type { Repository } from '../../src/repository';
-import { activate, command, env, paths, stubDialogs, test, until, write } from './harness';
+import { activate, canServerless, command, env, paths, stubDialogs, tempDir, test, until, write } from './harness';
 
 let api: PynApi;
 let repo: Repository;
@@ -34,5 +36,19 @@ test('stage and commit work with no server, and server commands only explain', a
     assert.ok(vscode.extensions.getExtension('avalon-initiative.pyn')?.isActive);
   } finally {
     dialogs.restore();
+  }
+});
+
+test('Initialize Repository works with a CLI that has serverless support', async () => {
+  assert.ok(canServerless(env('PYN_BIN')));
+  const dir = tempDir();
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.init', vscode.Uri.file(dir));
+    assert.ok(fs.existsSync(path.join(dir, '.pyn')));
+    assert.deepEqual(dialogs.calls.filter((c) => c.method === 'showErrorMessage'), []);
+  } finally {
+    dialogs.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { PynApi } from '../../src/extension';
@@ -102,4 +103,35 @@ export function stubDialogs(answers: Record<string, string | undefined> = {}): {
 
 export async function command(id: string, ...args: unknown[]): Promise<void> {
   await vscode.commands.executeCommand(id, ...args);
+}
+
+// Whether `bin` works in a repository with no server: `files` answers in a fresh one.
+export function canServerless(bin: string): boolean {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pyn-cap-'));
+  try {
+    const config = path.join(dir, 'config');
+    fs.mkdirSync(config);
+    const work = path.join(dir, 'work');
+    fs.mkdirSync(work);
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PYN_')));
+    const opts = { cwd: work, env: { ...clean, PYN_CONFIG_DIR: config, HOME: config }, stdio: 'ignore' as const };
+    execFileSync(bin, ['init'], opts);
+    execFileSync(bin, ['--json', 'files'], opts);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function tempDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'pyn-live-'));
+}
+
+// Makes the next refresh of `repo` fail, as a server that is out of reach does; returns the undo.
+export function failRefresh(repo: Repository, message: string): () => void {
+  const target = repo as unknown as { refresh: () => Promise<void> };
+  target.refresh = () => Promise.reject(new Error(message));
+  return () => delete (target as { refresh?: unknown }).refresh;
 }

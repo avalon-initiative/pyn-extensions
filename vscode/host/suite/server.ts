@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Repository } from '../../src/repository';
 import type { PynApi } from '../../src/extension';
-import { activate, command, env, paths, pyn, pynJson, stubDialogs, test, until, write } from './harness';
+import { activate, canServerless, command, env, failRefresh, paths, pyn, pynAt, pynJson, stubDialogs, tempDir, test, until, write } from './harness';
 
 const id = Date.now().toString(36);
 const HERO = 'art/hero.png';
@@ -169,14 +169,21 @@ test('a new branch publishes with its committed lock and Outgoing group', async 
   try {
     await command('pyn.createBranch', repo);
     assert.equal(repo.status.branch, branch);
-    assert.equal(repo.unpublished, branch);
-    const titles = (repo.scm.statusBarCommands ?? []).map((c) => c.title);
-    assert.ok(titles.some((t) => t.includes('Publish Branch')), titles.join(' | '));
+    assert.equal(repo.noUpstream, branch);
+    assert.equal(repo.unpublished, undefined, 'a branch with no commit of its own has nothing to publish');
+    let titles = (repo.scm.statusBarCommands ?? []).map((c) => c.title);
+    assert.ok(!titles.some((t) => t.includes('Publish Branch')), titles.join(' | '));
+    await command('pyn.publishBranch', repo);
+    assert.ok(dialogs.calls.some((c) => c.method === 'showInformationMessage' && c.text.includes('nothing to publish')));
+    assert.equal(branchDoc().branches.find((b) => b.name === branch)?.ahead, undefined, 'nothing was published');
 
     await command('pyn.lock', repo.uriOf(HERO));
     write(root(), HERO, Buffer.from(`edited ${id}`));
     await until(repo, 'the edited art in Changes', () => paths(repo, repo.groups().changes).includes(HERO));
     await stageAndCommit('Change the hero');
+    assert.equal(repo.unpublished, branch);
+    titles = (repo.scm.statusBarCommands ?? []).map((c) => c.title);
+    assert.ok(titles.some((t) => t.includes('Publish Branch')), titles.join(' | '));
     assert.deepEqual(paths(repo, repo.groups().outgoing), [HERO]);
     assert.equal(repo.stateOf(HERO)?.lock, 'mine');
     assert.equal(repo.stateOf(HERO)?.unpushed, true);
@@ -207,7 +214,7 @@ test('Sync publishes a branch the server does not have yet', async () => {
   } finally {
     created.restore();
   }
-  assert.equal(repo.unpublished, branch);
+  assert.equal(repo.noUpstream, branch);
   write(root(), rel, 'synced\n');
   await until(repo, 'the new file', () => paths(repo, repo.groups().changes).includes(rel));
   await stageAndCommit('Add a file to sync');
@@ -227,4 +234,181 @@ test('Sync publishes a branch the server does not have yet', async () => {
   pyn('alice', 'switch', 'main');
   await repo.refresh();
   assert.equal(repo.status.branch, 'main');
+});
+
+const ARENA = 'levels/arena.tscn';
+
+async function arenaRevision(): Promise<vscode.TimelineItem & { rev: { ref?: unknown } }> {
+  const timeline = await api.timeline.provideTimeline(repo.uriOf(ARENA));
+  const item = timeline.items.find((i) => (i as { rev?: { ref?: unknown } }).rev?.ref);
+  assert.ok(item, 'the arena has a published revision');
+  return item as vscode.TimelineItem & { rev: { ref?: unknown } };
+}
+
+test('Check Out This Version reads the file again and asks before it overwrites an edit', async () => {
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.lock', repo.uriOf(ARENA));
+    const item = await arenaRevision();
+    await repo.refresh();
+    write(root(), ARENA, 'edited in a terminal\n');
+    await command('pyn.checkoutVersion', item);
+    assert.ok(dialogs.calls.some((c) => c.method === 'showWarningMessage' && c.text.includes('has local changes')), JSON.stringify(dialogs.calls));
+    assert.equal(fs.readFileSync(path.join(root(), ARENA), 'utf8'), 'edited in a terminal\n');
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+});
+
+test('Check Out This Version counts an editor with unsaved changes as an edit', async () => {
+  pyn('alice', 'checkout', '--yes', '--', ARENA);
+  await repo.refresh();
+  const dialogs = stubDialogs();
+  try {
+    const item = await arenaRevision();
+    const uri = repo.uriOf(ARENA);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(uri, new vscode.Position(0, 0), '; unsaved\n');
+    await vscode.workspace.applyEdit(edit);
+    assert.equal(doc.isDirty, true);
+    const before = fs.readFileSync(path.join(root(), ARENA), 'utf8');
+    await command('pyn.checkoutVersion', item);
+    assert.ok(dialogs.calls.some((c) => c.method === 'showWarningMessage' && c.text.includes('has local changes')), JSON.stringify(dialogs.calls));
+    assert.equal(fs.readFileSync(path.join(root(), ARENA), 'utf8'), before);
+    await command('workbench.action.files.revert');
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+});
+
+test('a command that cannot refresh stops with the message and changes nothing', async () => {
+  const item = await arenaRevision();
+  write(root(), ARENA, 'precious\n');
+  const dialogs = stubDialogs({ showWarningMessage: 'Discard and Check Out' });
+  const undo = failRefresh(repo, 'server did not answer');
+  try {
+    await command('pyn.checkoutVersion', item);
+    assert.equal(fs.readFileSync(path.join(root(), ARENA), 'utf8'), 'precious\n');
+    assert.ok(dialogs.calls.some((c) => c.method === 'showErrorMessage' && c.text.includes('server did not answer')), JSON.stringify(dialogs.calls));
+    assert.ok(!dialogs.calls.some((c) => c.method === 'showWarningMessage'));
+  } finally {
+    undo();
+    dialogs.restore();
+  }
+  pyn('alice', 'checkout', '--yes', '--', ARENA);
+  await command('pyn.unlock', repo.uriOf(ARENA));
+  await repo.refresh();
+});
+
+test('Commit reads what is staged again, so files staged in a terminal are the only ones committed', async () => {
+  const [staged, other] = [`term/${id}-a.txt`, `term/${id}-b.txt`];
+  write(root(), staged, 'a\n');
+  write(root(), other, 'b\n');
+  await until(repo, 'both new files', () => paths(repo, repo.groups().changes).length >= 2);
+  pyn('alice', 'add', '--', staged);
+  const dialogs = stubDialogs({ showWarningMessage: 'Yes' });
+  try {
+    repo.scm.inputBox.value = 'Only the staged file';
+    await command('pyn.commit', repo);
+    assert.ok(!dialogs.calls.some((c) => c.method === 'showWarningMessage' && c.text.includes('no staged changes')), JSON.stringify(dialogs.calls));
+    assert.deepEqual(pyn('alice', 'log', '-1', '--format=%B').trim(), 'Only the staged file');
+    assert.deepEqual(paths(repo, repo.groups().changes), [other], 'the unstaged file stays out of the commit');
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+  await command('pyn.push', repo);
+});
+
+test('Commit stops when it cannot read the staged files', async () => {
+  const rel = `term/${id}-c.txt`;
+  write(root(), rel, 'c\n');
+  await until(repo, 'the new file', () => paths(repo, repo.groups().changes).includes(rel));
+  await command('pyn.stageAll', repo);
+  const dialogs = stubDialogs({ showWarningMessage: 'Yes' });
+  const undo = failRefresh(repo, 'server did not answer');
+  const before = pyn('alice', 'log', '-1', '--format=%B');
+  try {
+    repo.scm.inputBox.value = 'Must not happen';
+    await command('pyn.commit', repo);
+    assert.equal(pyn('alice', 'log', '-1', '--format=%B'), before, 'no commit was made');
+    assert.ok(dialogs.calls.some((c) => c.method === 'showErrorMessage' && c.text.includes('server did not answer')));
+  } finally {
+    undo();
+    dialogs.restore();
+  }
+  repo.scm.inputBox.value = '';
+  pyn('alice', 'restore', '--staged', '--', '.');
+  fs.rmSync(path.join(root(), rel), { force: true });
+  await repo.refresh();
+});
+
+test('Stage All on an empty group acts on the repository the group belongs to', async () => {
+  const Ctor = repo.constructor as new (root: string, name: string, cli: Repository['cli']) => Repository;
+  const second = new Ctor(env('PYN_BOB_DIR'), 'bob', repo.cli);
+  await second.start();
+  api.repositories().push(second);
+  const [mine, theirs] = [`group/${id}-alice.txt`, `group/${id}-bob.txt`];
+  const dialogs = stubDialogs();
+  try {
+    write(root(), mine, 'alice\n');
+    write(env('PYN_BOB_DIR'), theirs, 'bob\n');
+    const empty = (second as unknown as { workingGroup: unknown }).workingGroup;
+    assert.deepEqual((empty as { resourceStates: unknown[] }).resourceStates, []);
+    await command('pyn.stageAll', empty);
+    const staged = (dir: string, config: string) =>
+      (JSON.parse(pynAt(dir, config, '--json', 'status').trim().split('\n').pop()!) as { files: { path: string; staged: string }[] }).files
+        .filter((f) => f.staged !== '-')
+        .map((f) => f.path);
+    const [inBob, inAlice] = [staged(env('PYN_BOB_DIR'), env('PYN_CONFIG_DIR')), staged(root(), env('PYN_CONFIG_DIR'))];
+    assert.deepEqual(inBob, [theirs], `bob has ${inBob}`);
+    assert.deepEqual(inAlice, [], `alice has ${inAlice}: the other repository is untouched`);
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+    api.repositories().pop();
+    second.dispose();
+    fs.rmSync(path.join(root(), mine), { force: true });
+  }
+});
+
+test('Initialize Repository needs a CLI that works with no server, and creates nothing otherwise', async () => {
+  const dir = tempDir();
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.init', vscode.Uri.file(dir));
+    if (canServerless(env('PYN_BIN'))) {
+      assert.ok(fs.existsSync(path.join(dir, '.pyn')));
+    } else {
+      assert.deepEqual(fs.readdirSync(dir), [], 'nothing was created');
+      assert.ok(dialogs.calls.some((c) => c.method === 'showErrorMessage' && c.text.includes('0.4.8')), JSON.stringify(dialogs.calls));
+    }
+  } finally {
+    dialogs.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+    repo = api.repositories()[0];
+  }
+});
+
+test('a repository with no server that the CLI cannot start says 0.4.8 is needed', async () => {
+  if (canServerless(env('PYN_BIN'))) return;
+  const dir = tempDir();
+  const config = tempDir();
+  try {
+    pynAt(dir, config, 'init');
+    const Ctor = repo.constructor as new (root: string, name: string, cli: Repository['cli']) => Repository;
+    const solo = new Ctor(dir, 'solo', repo.cli);
+    try {
+      await assert.rejects(solo.start(), (e: unknown) => (e as { code?: string }).code === 'cli_too_old' && String((e as Error).message).includes('0.4.8'));
+    } finally {
+      solo.dispose();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(config, { recursive: true, force: true });
+  }
 });

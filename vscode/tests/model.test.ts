@@ -2,6 +2,11 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
   amendArgs,
+  commitArgs,
+  hasOwnCommits,
+  lockTooltip,
+  timeoutText,
+  PathState,
   amendSupported,
   canRenew,
   changesOf,
@@ -252,7 +257,7 @@ test('expiring and renew texts', () => {
 });
 
 test('amend takes the box message or keeps the tip message', () => {
-  assert.deepEqual(amendArgs('  Fix the title \n'), ['commit', '--amend', '-m', 'Fix the title']);
+  assert.deepEqual(amendArgs('  Fix the title \n'), ['commit', '--amend', '--message=Fix the title']);
   assert.deepEqual(amendArgs('   '), ['commit', '--amend', '--no-edit']);
 });
 
@@ -308,4 +313,40 @@ test('a file only the server has is incoming, not an added file in Changes', () 
   const c = changesOf(doc, [{ path: 'from-bob.txt', mode: 'shared', revision: 4, lock: null }]);
   assert.deepEqual(c.incoming.map((x) => [x.path, x.kind, x.head]), [['from-bob.txt', 'added', 4]]);
   assert.deepEqual(c.working.map((x) => x.path), ['mine.txt']);
+});
+
+test('a commit message that starts with a dash is one argument', () => {
+  assert.deepEqual(commitArgs('-a fix'), ['commit', '--message=-a fix']);
+  assert.deepEqual(commitArgs('x', true), ['commit', '--message=x', '-a', '-u']);
+  assert.deepEqual(amendArgs('--amend'), ['commit', '--amend', '--message=--amend']);
+});
+
+test('a branch has something to publish unless the CLI counts none', () => {
+  assert.equal(hasOwnCommits({ unpublished_commits: 0 }), false);
+  assert.equal(hasOwnCommits({ unpublished_commits: 2 }), true);
+  assert.equal(hasOwnCommits({} as { unpublished_commits: number }), true);
+});
+
+test('the timeout text names the server', () => {
+  assert.match(timeoutText('https://pyn.example'), /^The pyn server at https:\/\/pyn\.example is not answering/);
+  assert.match(timeoutText(''), /^The pyn server is not answering/);
+});
+
+test('a lock tooltip puts holder and path through appendText only', () => {
+  const state: PathState = {
+    path: '[p](https://evil.example)',
+    mode: 'exclusive',
+    lock: 'other',
+    owner: '**o** ![x](https://evil.example/o.png)',
+    expiresAt: '2026-12-01T00:00:00Z',
+    revision: 1,
+    needsLock: true,
+    needsResolve: true,
+    unpushed: true,
+  };
+  const markdown: string[] = [];
+  const text: string[] = [];
+  lockTooltip({ appendMarkdown: (v) => markdown.push(v), appendText: (v) => text.push(v) }, state, true, () => 'Dec 1');
+  assert.ok(!markdown.join('').includes('evil.example'));
+  assert.deepEqual(text, [state.path, state.owner, 'Dec 1']);
 });

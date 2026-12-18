@@ -5,7 +5,8 @@ import {
   branchName,
   branchNameError,
   branchPicks,
-  bodyMarkdown,
+  bodyText,
+  commitTooltip,
   branchTitle,
   checkoutArgs,
   detachArgs,
@@ -125,8 +126,8 @@ test('an unpublished deletion has nothing to read but its previous content', () 
 });
 
 test('a file ref reads by revision or by commit', () => {
-  assert.deepEqual(getArgs('docs/a.md', { revision: 3 }), ['get', 'docs/a.md', '--rev', '3']);
-  assert.deepEqual(getArgs('docs/a.md', { commit: '4174b06770e775a1' }), ['get', 'docs/a.md', '--commit', '4174b06770e775a1']);
+  assert.deepEqual(getArgs('docs/a.md', { revision: 3 }), ['get', '--rev', '3', '--', 'docs/a.md']);
+  assert.deepEqual(getArgs('docs/a.md', { commit: '4174b06770e775a1' }), ['get', '--commit', '4174b06770e775a1', '--', 'docs/a.md']);
   assert.equal(refLabel({ revision: 3 }, '4174b06770e775a1', true), '3');
   assert.equal(refLabel({ revision: 3 }, '4174b06770e775a1', false), '4174b06770');
   assert.equal(refLabel({ commit: '4174b06770e775a1' }, '4174b06770e775a1', true), '4174b06770');
@@ -211,12 +212,32 @@ test('a detached HEAD takes its commit from the CLI, and falls back to the remem
   assert.equal(detachedCommit({ head }, 'old'), undefined);
 });
 
-test('a commit with a description is marked and its text is shown without loading images', () => {
+test('a commit with a description is marked and its text is cut at a limit', () => {
   assert.equal(moreMark({}), '');
   assert.equal(moreMark({ body: ' \n' }), '');
   assert.equal(moreMark({ body: 'Why.' }), '…');
-  assert.equal(bodyMarkdown({}), '');
-  assert.equal(bodyMarkdown({ body: 'One.\n\n- two\n' }), 'One.\n\n- two');
-  assert.equal(bodyMarkdown({ body: '![x](https://example.com/x.png) $(bug)' }), '\\![x](https://example.com/x.png) \\$(bug)');
-  assert.ok(bodyMarkdown({ body: 'a'.repeat(9000) }).endsWith('…'));
+  assert.equal(bodyText({}), '');
+  assert.equal(bodyText({ body: 'One.\n\n- two\n' }), 'One.\n\n- two');
+  assert.ok(bodyText({ body: 'a'.repeat(9000) }).endsWith('…'));
+});
+
+test('nothing from a commit reaches appendMarkdown', () => {
+  const hostile = {
+    commit: '4174b06770e775a1`](x)',
+    author: '**a** ![x](https://evil.example/a.png)',
+    at: '2026-12-01T00:00:00Z',
+    summary: '[s](https://evil.example/s) $(bug)',
+    body: '![x](https://evil.example/x.png)\nsecond line <img src="https://evil.example/y.png">',
+    published: false,
+  } as LogEntry;
+  const markdown: string[] = [];
+  const text: string[] = [];
+  commitTooltip({ appendMarkdown: (v) => markdown.push(v), appendText: (v) => text.push(v) }, hostile, 'state ![x](y)', () => 'Dec 1');
+  const syntax = markdown.join('');
+  for (const part of ['evil.example', 'second line', '4174b067', 'state', '![']) assert.ok(!syntax.includes(part), part);
+  assert.deepEqual(text, [hostile.author, 'Dec 1', hostile.summary, hostile.body, '4174b06770', 'state ![x](y)']);
+});
+
+test('a branch name that starts with a dash is refused', () => {
+  assert.match(branchNameError('-x', []) ?? '', /cannot start with/);
 });

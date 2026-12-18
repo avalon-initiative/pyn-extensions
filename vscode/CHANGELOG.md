@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Check Out This Version, Check Out a commit, Unlock, Discard and Accept Current/Incoming read the repository again before they
+  decide, so an edit made a moment before (in a terminal, or an editor with unsaved changes) is asked about and not
+  overwritten. Commit reads what is staged again, so files staged in a terminal are the only ones committed. When the
+  refresh fails, the command stops with the error.
+- The README's sign-in steps work: `pyn config set --global server <url>`, `pyn login <user>`, `pyn clone <owner>/<name>`.
+- Initialize Repository checks that the CLI works with no server before it creates anything, and a repository with no server
+  that an older CLI cannot open says pyn CLI 0.4.8 is needed.
+- A commit's description, an author's name or a path can no longer load an image or show a link in a hover: the text is
+  shown as plain text, line breaks kept.
+- A commit message or file name that starts with `-` is no longer read as an option, and a branch name cannot start with `-`.
+- Publish Branch is offered only when the branch has a commit to publish; pyn CLI 0.4.7 refuses an empty branch.
+- A server that does not answer a refresh within 30 seconds is reported by name, and the next refresh tries again. Commit,
+  push and pull have no time limit.
+- Stage All and Unstage All on an empty group act on the repository the group belongs to, not on another one in the window.
+- Text with accents or symbols is no longer garbled when it arrives split across two reads of the CLI's output.
 - A file that only the server has (pushed by someone else) shows under Incoming Changes, not as an added file under Changes.
 - A background refresh that fails writes the error to the pyn output channel.
 - A repository with no server opens with no error: changes, staging, commits, branches, the timeline, History and the diff
