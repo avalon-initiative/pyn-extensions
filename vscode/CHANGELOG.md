@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A file that only the server has (pushed by someone else) shows under Incoming Changes, not as an added file under Changes.
+- A background refresh that fails writes the error to the pyn output channel.
 - A repository with no server opens with no error: changes, staging, commits, branches, the timeline, History and the diff
   against the last commit all work, before the first commit too. The CLI says there is no server (`no_server`), and the
   Locks view, lock, unlock, renew, push, pull, sync, publish, incoming and outgoing changes, "open in web", the lock prompt
@@ -19,6 +21,7 @@
   "committed, not pushed" and has Push inline.
 - A detached HEAD shows its short hash in the status bar and the History view from the CLI's `head`, so it survives a reload
   and a checkout made from the command line. A CLI without `head` keeps the old behaviour.
+- A command run while a refresh is under way waits for fresh state, so Push and Sync no longer act on the previous branch.
 
 ## 0.1.2
 

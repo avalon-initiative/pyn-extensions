@@ -169,3 +169,14 @@ test('signing in after connecting a server is picked up too', executableOnly, as
   assert.equal(repo.me, 'alice');
   assert.equal((await calls()).filter((c) => c === 'locks --watch --json').length, 1);
 });
+
+test('a refresh asked for during another one reads the state again before it resolves', executableOnly, async (t) => {
+  const { repo, calls } = await fixture(t);
+  await repo.start();
+  const reads = async () => (await calls()).filter((c) => c === '--json status').length;
+  const before = await reads();
+  const first = repo.refresh();
+  await Promise.all([repo.refresh(), repo.refresh()]);
+  assert.equal(await reads(), before + 2);
+  await first;
+});

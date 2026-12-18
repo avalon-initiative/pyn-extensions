@@ -77,3 +77,9 @@ test('exec keeps the last three stderr lines on failure', executableOnly, async 
   const { cwd, cli } = await fixture(t, 'stdout fallback', 'omitted\nline two\nline three\nline four\n', 8, ['push']);
   await assert.rejects(cli.exec(cwd, ['push']), isPynError('error', 'line two\nline three\nline four', 8));
 });
+
+test('report writes a failure to the log', () => {
+  const lines: string[] = [];
+  new Cli(() => 'pyn', (l) => lines.push(l)).report(new PynError('server unreachable', 'network'));
+  assert.deepEqual(lines, ['error: server unreachable']);
+});
