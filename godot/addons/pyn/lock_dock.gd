@@ -41,6 +41,7 @@ func _show(_paths := []) -> void:
 	if not service.known:
 		message.text = service.message if not service.message.is_empty() else "Reading locks..."
 		return
+	var old := "  Out of date: %s" % service.message if service.stale else ""
 	var root := tree.create_item()
 	var paths := service.states.keys()
 	paths.sort()
@@ -54,4 +55,4 @@ func _show(_paths := []) -> void:
 		if not info.expires_at.is_empty():
 			item.set_tooltip_text(1, "Lease ends " + info.expires_at)
 	var count := root.get_child_count()
-	message.text = "No files are locked." if count == 0 else "%d locked" % count
+	message.text = ("No files are locked." if count == 0 else "%d locked." % count) + old

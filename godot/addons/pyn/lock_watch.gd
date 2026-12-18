@@ -2,10 +2,15 @@
 extends RefCounted
 ## Follows `pyn locks --watch --json` on threads, so the editor never waits for it.
 
+const PynClient := preload("pyn_client.gd")
+
 ## One document per change, on the main thread.
 signal line(text: String)
 ## The process ended or could not start (also after stop() was not called).
 signal ended
+
+## Godot 4.4 closes the editor's standard input when it frees a stderr pipe, so there the pipe is kept for good.
+static var _kept := []
 
 var pid := -1
 var _out: FileAccess
@@ -13,20 +18,6 @@ var _err: FileAccess
 var _reader: Thread
 var _drain: Thread
 var _stopping := false
-
-
-const PID_FILE := "res://.godot/pyn/watch.pid"
-
-
-## Ends a watch a crashed editor left behind. Only on Unix, and only when the process is still a pyn watch.
-static func end_stale() -> void:
-	if OS.get_name() == "Windows" or not FileAccess.file_exists(PID_FILE):
-		return
-	var stale := int(FileAccess.get_file_as_string(PID_FILE))
-	DirAccess.remove_absolute(PID_FILE)
-	var output := []
-	if stale > 1 and OS.execute("ps", ["-p", str(stale), "-o", "args="], output) == 0 and str(output[0]).contains("locks --watch --json"):
-		OS.kill(stale)
 
 
 func is_running() -> bool:
@@ -41,10 +32,6 @@ func start(cli: String) -> bool:
 	if info.is_empty():
 		return false
 	pid = info.pid
-	DirAccess.make_dir_recursive_absolute(PID_FILE.get_base_dir())
-	var file := FileAccess.open(PID_FILE, FileAccess.WRITE)
-	if file:
-		file.store_string(str(pid))
 	_out = info.stdio
 	_err = info.stderr
 	_reader = Thread.new()
@@ -60,7 +47,6 @@ func stop() -> void:
 	if pid > 0:
 		OS.kill(pid)
 	_join()
-	DirAccess.remove_absolute(PID_FILE)
 
 
 func _read() -> void:
@@ -102,6 +88,13 @@ func _join() -> void:
 	if _drain:
 		_drain.wait_to_finish()
 		_drain = null
+	if not PynClient.pipes_safe():
+		_kept.append(_err)
 	_out = null
 	_err = null
+	# Collects the exit status so no zombie stays behind
+	for i in 40:
+		if _stopping or pid <= 0 or not OS.is_process_running(pid):
+			break
+		OS.delay_msec(5)
 	pid = -1

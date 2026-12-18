@@ -4,15 +4,15 @@ extends EditorContextMenuPlugin
 
 const PynClient := preload("pyn_client.gd")
 const LockService := preload("lock_service.gd")
+const LockFlow := preload("lock_flow.gd")
 
 var service: LockService
-## Called with the paths to unlock; may ask first.
-var unlock_with: Callable
+var flow: LockFlow
 
 
-func _init(lock_service: LockService) -> void:
+func _init(lock_service: LockService, lock_flow: LockFlow) -> void:
 	service = lock_service
-	unlock_with = lock_service.unlock_files
+	flow = lock_flow
 
 
 func _popup_menu(paths: PackedStringArray) -> void:
@@ -45,8 +45,8 @@ func _show_holders(_selected: PackedStringArray, paths: Array) -> void:
 
 
 func _lock(_selected: PackedStringArray, paths: Array) -> void:
-	service.lock_files(paths)
+	flow.lock(paths)
 
 
 func _unlock(_selected: PackedStringArray, paths: Array) -> void:
-	unlock_with.call(paths)
+	flow.unlock(paths)

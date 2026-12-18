@@ -1,23 +1,85 @@
 @tool
 extends RefCounted
-## Runs the pyn CLI and reads its JSON. Calls block, so the editor runs them on a thread.
+## Runs the pyn CLI and reads its JSON. Calls block, so the editor runs them on a thread; end() stops them all.
 
 const MINIMUM := "0.4.3"
 const DOCUMENT_VERSION := 1
 
 var cli: String
+var _mutex := Mutex.new()
+var _pids := {}
+var _ended := false
 
 
 func _init(cli_path := "pyn") -> void:
 	cli = cli_path
 
 
+## Godot 4.4 closes the editor's standard input whenever it frees a process pipe (fixed in 4.5), so there a call
+## runs through OS.execute and is ended by name. Windows has no such bug.
+static func pipes_safe() -> bool:
+	var version := Engine.get_version_info()
+	return OS.get_name() == "Windows" or version.major > 4 or version.minor >= 5
+
+
+## Ends every running call and refuses new ones, so closing the editor never waits for the CLI.
+func end() -> void:
+	_mutex.lock()
+	_ended = true
+	if not pipes_safe():
+		_kill_by_name()
+	# OS.kill also collects the process, so nobody may ask about it afterwards
+	for pid in _pids:
+		OS.kill(pid)
+	_pids.clear()
+	_mutex.unlock()
+
+
+## Runs the CLI to its end and returns {code, out}; code is -1 when it could not run or was ended.
+func exec(args: Array) -> Dictionary:
+	if not pipes_safe():
+		var output := []
+		var status := -1 if _ended else OS.execute(cli, PackedStringArray(args), output)
+		return {"code": status, "out": "" if output.is_empty() else str(output[0]).strip_edges()}
+	_mutex.lock()
+	var info := {} if _ended else OS.execute_with_pipe(cli, PackedStringArray(args))
+	if not info.is_empty():
+		_pids[info.pid] = true
+	_mutex.unlock()
+	if info.is_empty():
+		return {"code": -1, "out": ""}
+	var pid: int = info.pid
+	var pipe: FileAccess = info.stdio
+	var lines := PackedStringArray()
+	while true:
+		var line := pipe.get_line()
+		if not line.is_empty():
+			lines.append(line)
+		elif pipe.get_error() != OK:
+			break
+		else:
+			OS.delay_msec(5)
+	var code := -1
+	while true:
+		_mutex.lock()
+		var alive: bool = _pids.has(pid) and OS.is_process_running(pid)
+		if not alive and _pids.has(pid):
+			code = _status(OS.get_process_exit_code(pid))
+		if not alive:
+			_pids.erase(pid)
+		_mutex.unlock()
+		if not alive:
+			break
+		OS.delay_msec(5)
+	return {"code": code, "out": "\n".join(lines)}
+
+
 ## Version and workspace checks. Nothing else may run until this succeeds.
 func check() -> Dictionary:
-	var output: Array = []
-	if OS.execute(cli, ["--version"], output) != 0:
+	var answer := exec(["--version"])
+	if answer.code != 0:
 		return failure("no_cli", "Cannot run '%s'. Install the pyn CLI or set its path in the editor settings." % cli)
-	var version: String = output[0].strip_edges().trim_prefix("pyn ")
+	var version: String = answer.out.strip_edges().trim_prefix("pyn ")
 	if not at_least(version, MINIMUM):
 		return failure("old_cli", "pyn %s is too old; this add-on needs %s or later." % [version, MINIMUM])
 	# In a git repository the CLI would act on git; status --json is refused there
@@ -36,9 +98,31 @@ func whoami() -> Dictionary:
 	return run(["whoami"])
 
 
-## Paths are relative to the project folder, where the CLI runs.
-func lock(path: String) -> Dictionary:
-	return run(["lock"], path)
+## Paths are relative to the project folder, where the CLI runs. `resolve` is "--keep-mine" or "--take-theirs".
+func lock(path: String, resolve := "") -> Dictionary:
+	return run(["lock"] + ([] if resolve.is_empty() else [resolve]), path)
+
+
+## OS.execute runs the program under a shell that is the editor's child, so the program is its grandchild.
+func _kill_by_name() -> void:
+	var shells := []
+	OS.execute("pgrep", ["-P", str(OS.get_process_id())], shells)
+	for shell in (str(shells[0]).split("\n") if not shells.is_empty() else PackedStringArray()):
+		if not shell.is_empty():
+			OS.execute("pkill", ["-KILL", "-P", shell, "-x", cli.get_file().left(15)])
+
+
+## Godot 4.4 reports success as -1 and a failure as its status shifted by 8 bits.
+static func _status(code: int) -> int:
+	return 0 if code == -1 else (code >> 8 if code > 255 else code)
+
+
+## Whether the server has a newer version of the file than the workspace's.
+func behind(path: String) -> Dictionary:
+	var answer := run(["status"], path)
+	if not answer.ok:
+		return answer
+	return {"ok": true, "behind": is_behind(answer.data)}
 
 
 func unlock(path: String) -> Dictionary:
@@ -46,10 +130,9 @@ func unlock(path: String) -> Dictionary:
 
 
 func run(args: Array, path := "") -> Dictionary:
-	var output: Array = []
 	# After "--" a file name that starts with "-" is not read as an option
-	var exit_code := OS.execute(cli, args + ["--json"] + ([] if path.is_empty() else ["--", path]), output)
-	return parse(exit_code, "" if output.is_empty() else output[0])
+	var answer := exec(args + ["--json"] + ([] if path.is_empty() else ["--", path]))
+	return parse(answer.code, answer.out)
 
 
 static func failure(code: String, message: String, lock := {}) -> Dictionary:
@@ -70,6 +153,14 @@ static func parse(exit_code: int, stdout: String) -> Dictionary:
 	if exit_code != 0:
 		return failure("error", "pyn failed (exit %d)." % exit_code)
 	return {"ok": true, "data": data}
+
+
+## A `status --json` document in which some file is behind the server.
+static func is_behind(status: Dictionary) -> bool:
+	for entry in status.get("files", []):
+		if "behind" in entry.get("states", []):
+			return true
+	return false
 
 
 static func at_least(version: String, minimum: String) -> bool:
@@ -182,8 +273,6 @@ static func holder_text(path: String, info: Dictionary) -> String:
 static func describe(path: String, result: Dictionary) -> String:
 	var name := cli_path(path)
 	if result.ok:
-		if result.data.has("needs_resolve"):
-			return "%s changed on the server since your copy. Choosing a side is not supported here yet: run pyn lock --keep-mine or --take-theirs in a terminal." % name
 		return ""
 	if result.code == "lock_held" and not result.lock.is_empty():
 		return holder_text(path, {"owner": result.lock.get("owner", ""), "expires_at": result.lock.get("expires_at", "")})
