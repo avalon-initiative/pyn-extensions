@@ -5,9 +5,10 @@ extends RefCounted
 const MINIMUM := "0.4.3"
 const DOCUMENT_VERSION := 1
 
+const READ_BYTES := 65536
+const POLL_MSEC := 10
+
 var cli: String
-var _mutex := Mutex.new()
-var _pids := {}
 var _ended := false
 
 
@@ -15,63 +16,50 @@ func _init(cli_path := "pyn") -> void:
 	cli = cli_path
 
 
-## Godot 4.4 closes the editor's standard input whenever it frees a process pipe (fixed in 4.5), so there a call
-## runs through OS.execute and is ended by name. Windows has no such bug.
-static func pipes_safe() -> bool:
-	var version := Engine.get_version_info()
-	return OS.get_name() == "Windows" or version.major > 4 or version.minor >= 5
-
-
-## Ends every running call and refuses new ones, so closing the editor never waits for the CLI.
+## Makes every running call return and refuses new ones.
 func end() -> void:
-	_mutex.lock()
 	_ended = true
-	if not pipes_safe():
-		_kill_by_name()
-	# OS.kill also collects the process, so nobody may ask about it afterwards
-	for pid in _pids:
-		OS.kill(pid)
-	_pids.clear()
-	_mutex.unlock()
 
 
-## Runs the CLI to its end and returns {code, out}; code is -1 when it could not run or was ended.
+## Runs the CLI to its end and returns {code, out}; code is not 0 when it could not run or was ended.
 func exec(args: Array) -> Dictionary:
-	if not pipes_safe():
-		var output := []
-		var status := -1 if _ended else OS.execute(cli, PackedStringArray(args), output)
-		return {"code": status, "out": "" if output.is_empty() else str(output[0]).strip_edges()}
-	_mutex.lock()
-	var info := {} if _ended else OS.execute_with_pipe(cli, PackedStringArray(args))
-	if not info.is_empty():
-		_pids[info.pid] = true
-	_mutex.unlock()
-	if info.is_empty():
-		return {"code": -1, "out": ""}
-	var pid: int = info.pid
-	var pipe: FileAccess = info.stdio
 	var lines := PackedStringArray()
-	while true:
-		var line := pipe.get_line()
-		if not line.is_empty():
-			lines.append(line)
-		elif pipe.get_error() != OK:
-			break
-		else:
-			OS.delay_msec(5)
-	var code := -1
-	while true:
-		_mutex.lock()
-		var alive: bool = _pids.has(pid) and OS.is_process_running(pid)
-		if not alive and _pids.has(pid):
-			code = _status(OS.get_process_exit_code(pid))
-		if not alive:
-			_pids.erase(pid)
-		_mutex.unlock()
-		if not alive:
-			break
-		OS.delay_msec(5)
+	var code := follow(cli, args, func(): return _ended, func(line: String): lines.append(line))
 	return {"code": code, "out": "\n".join(lines)}
+
+
+## Runs a program, gives `each_line` its output and returns its exit code, or -1 when `stopped` answered true.
+## The pipes never block: a child of the program may keep them open after the program is gone.
+static func follow(program: String, args: Array, stopped: Callable, each_line: Callable) -> int:
+	var info := {} if stopped.call() else OS.execute_with_pipe(program, PackedStringArray(args), false)
+	if info.is_empty():
+		return -1
+	var out: FileAccess = info.stdio
+	var err: FileAccess = info.stderr
+	var rest := PackedByteArray()
+	while true:
+		# Asked before the read, so the last output is not missed
+		var running := OS.is_process_running(info.pid)
+		if stopped.call():
+			if running:
+				OS.kill(info.pid)
+			return -1
+		var read := out.get_buffer(READ_BYTES)
+		# Standard error must be read too, or a full pipe stops the program
+		err.get_buffer(READ_BYTES)
+		rest.append_array(read)
+		var end_of_line := rest.find(10)
+		while end_of_line >= 0:
+			each_line.call(rest.slice(0, end_of_line).get_string_from_utf8())
+			rest = rest.slice(end_of_line + 1)
+			end_of_line = rest.find(10)
+		if read.is_empty():
+			if not running:
+				break
+			OS.delay_msec(POLL_MSEC)
+	if not rest.is_empty():
+		each_line.call(rest.get_string_from_utf8())
+	return OS.get_process_exit_code(info.pid)
 
 
 ## Version and workspace checks. Nothing else may run until this succeeds.
@@ -98,40 +86,23 @@ func whoami() -> Dictionary:
 	return run(["whoami"])
 
 
-## Paths are relative to the project folder, where the CLI runs. `resolve` is "--keep-mine" or "--take-theirs".
-func lock(path: String, resolve := "") -> Dictionary:
-	return run(["lock"] + ([] if resolve.is_empty() else [resolve]), path)
+## What differs from the server among these files. Paths are relative to the project folder, where the CLI runs.
+func status(paths: Array) -> Dictionary:
+	return run(["status"], paths.map(func(path): return ":(literal)" + path))
 
 
-## OS.execute runs the program under a shell that is the editor's child, so the program is its grandchild.
-func _kill_by_name() -> void:
-	var shells := []
-	OS.execute("pgrep", ["-P", str(OS.get_process_id())], shells)
-	for shell in (str(shells[0]).split("\n") if not shells.is_empty() else PackedStringArray()):
-		if not shell.is_empty():
-			OS.execute("pkill", ["-KILL", "-P", shell, "-x", cli.get_file().left(15)])
-
-
-## Godot 4.4 reports success as -1 and a failure as its status shifted by 8 bits.
-static func _status(code: int) -> int:
-	return 0 if code == -1 else (code >> 8 if code > 255 else code)
-
-
-## Whether the server has a newer version of the file than the workspace's.
-func behind(path: String) -> Dictionary:
-	var answer := run(["status"], path)
-	if not answer.ok:
-		return answer
-	return {"ok": true, "behind": is_behind(answer.data)}
+## With `base` the server refuses (`stale_base`) when it has another revision, and the copy is never brought up to date.
+func lock(path: String, base: int) -> Dictionary:
+	return run(["lock", "--base", str(base)], [path])
 
 
 func unlock(path: String) -> Dictionary:
-	return run(["unlock"], path)
+	return run(["unlock"], [path])
 
 
-func run(args: Array, path := "") -> Dictionary:
+func run(args: Array, paths := []) -> Dictionary:
 	# After "--" a file name that starts with "-" is not read as an option
-	var answer := exec(args + ["--json"] + ([] if path.is_empty() else ["--", path]))
+	var answer := exec(args + ["--json"] + ([] if paths.is_empty() else ["--"] + paths))
 	return parse(answer.code, answer.out)
 
 
@@ -155,12 +126,27 @@ static func parse(exit_code: int, stdout: String) -> Dictionary:
 	return {"ok": true, "data": data}
 
 
-## A `status --json` document in which some file is behind the server.
-static func is_behind(status: Dictionary) -> bool:
-	for entry in status.get("files", []):
-		if "behind" in entry.get("states", []):
-			return true
-	return false
+## to_key() -> revision on the server, from `pyn files --json`.
+static func revisions(files_doc: Dictionary, prefix: String) -> Dictionary:
+	var found := {}
+	for entry in files_doc.get("files", []):
+		if entry.get("revision") != null:
+			found[to_key(entry.path, prefix)] = int(entry.revision)
+	return found
+
+
+## The files of a `status --json` document whose copy is not the server's newest revision. `on_server` is revisions().
+static func outdated(status_doc: Dictionary, on_server: Dictionary, prefix: String) -> Array:
+	var found := []
+	for entry in status_doc.get("files", []):
+		var key := to_key(entry.path, prefix)
+		var states: Array = entry.get("states", [])
+		var revision = entry.get("revision")
+		# A copy pyn does not track is of an unknown version
+		if "behind" in states or "untracked" in states or entry.get("staged", "") == "added" \
+				or (revision != null and revision < on_server.get(key, 0)):
+			found.append(key)
+	return found
 
 
 static func at_least(version: String, minimum: String) -> bool:
@@ -199,11 +185,9 @@ static func project_prefix(project_dir: String) -> String:
 	return below
 
 
-## A repository path as a res:// path, or "" for a file outside the project.
-static func to_res_path(repo_path: String, prefix: String) -> String:
-	if not repo_path.begins_with(prefix):
-		return ""
-	return "res://" + repo_path.trim_prefix(prefix)
+## The key of a file: its res:// path, or its repository path when it is outside the project.
+static func to_key(repo_path: String, prefix: String) -> String:
+	return "res://" + repo_path.trim_prefix(prefix) if repo_path.begins_with(prefix) else repo_path
 
 
 enum State { SHARED, FREE, YOURS, TAKEN }
@@ -227,13 +211,11 @@ static func classify(entry: Dictionary, user: String) -> Dictionary:
 	return info
 
 
-## res:// path -> classify() for the files of `pyn files --json` inside the project.
+## to_key() -> classify() for the files of `pyn files --json`.
 static func lock_states(files_doc: Dictionary, user: String, prefix: String) -> Dictionary:
 	var states := {}
 	for entry in files_doc.get("files", []):
-		var path := to_res_path(entry.get("path", ""), prefix)
-		if not path.is_empty():
-			states[path] = classify(entry, user)
+		states[to_key(entry.get("path", ""), prefix)] = classify(entry, user)
 	return states
 
 

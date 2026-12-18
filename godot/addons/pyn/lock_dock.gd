@@ -1,6 +1,6 @@
 @tool
 extends VBoxContainer
-## Lists the locks on files in this project, from the lock service.
+## Lists every lock in the repository, from the lock service.
 
 const PynClient := preload("pyn_client.gd")
 const LockService := preload("lock_service.gd")
@@ -53,7 +53,7 @@ func _show(_paths := []) -> void:
 		if info.state != PynClient.State.YOURS and info.state != PynClient.State.TAKEN:
 			continue
 		var item := tree.create_item(root)
-		item.set_text(0, path.trim_prefix("res://"))
+		item.set_text(0, PynClient.cli_path(path) if path.begins_with("res://") else path + " (outside this project)")
 		item.set_text(1, info.owner if not info.owner.is_empty() else "someone")
 		if not info.expires_at.is_empty():
 			item.set_tooltip_text(1, "Lease ends " + info.expires_at)

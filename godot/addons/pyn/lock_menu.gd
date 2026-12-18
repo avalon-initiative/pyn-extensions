@@ -4,15 +4,29 @@ extends EditorContextMenuPlugin
 
 const PynClient := preload("pyn_client.gd")
 const LockService := preload("lock_service.gd")
-const LockFlow := preload("lock_flow.gd")
+const EditWatch := preload("edit_watch.gd")
+const Rules := preload("rules.gd")
 
 var service: LockService
-var flow: LockFlow
+var watch: EditWatch
+var _question := ConfirmationDialog.new()
+var _unlocking := []
 
 
-func _init(lock_service: LockService, lock_flow: LockFlow) -> void:
+func _init(lock_service: LockService, edit_watch: EditWatch) -> void:
 	service = lock_service
-	flow = lock_flow
+	watch = edit_watch
+	_question.title = "pyn: unlock"
+	_question.ok_button_text = "Unlock"
+	_question.cancel_button_text = "Keep Lock"
+	_question.dialog_autowrap = true
+	_question.exclusive = false
+	_question.confirmed.connect(_confirmed)
+	EditorInterface.get_base_control().add_child(_question)
+
+
+func close() -> void:
+	_question.queue_free()
 
 
 func _popup_menu(paths: PackedStringArray) -> void:
@@ -45,8 +59,20 @@ func _show_holders(_selected: PackedStringArray, paths: Array) -> void:
 
 
 func _lock(_selected: PackedStringArray, paths: Array) -> void:
-	flow.lock(paths)
+	service.lock_files(paths)
 
 
+## Asks first when a file has unsaved changes, which could not be pushed once the lock is gone.
 func _unlock(_selected: PackedStringArray, paths: Array) -> void:
-	flow.unlock(paths)
+	var unsaved := paths.filter(watch.is_unsaved)
+	if unsaved.is_empty():
+		service.unlock_files(paths)
+		return
+	_unlocking = paths
+	_question.dialog_text = Rules.unlock_text(unsaved)
+	_question.popup_centered(Vector2i(460, 0))
+	_question.get_cancel_button().grab_focus()
+
+
+func _confirmed() -> void:
+	service.unlock_files(_unlocking)

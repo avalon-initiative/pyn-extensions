@@ -6,60 +6,62 @@ unlock from the editor, and a warning before you work on a file you do not hold.
 ## Install
 
 1. Download `pyn-godot-<version>.zip` from the [releases page](https://github.com/avalon-initiative/pyn-extensions/releases)
-   (tags `godot-v<version>`), or find **pyn** in the Asset Store tab inside Godot 4.7 and later once it is published there.
-2. Unpack it into your project, so that `addons/pyn/` exists, or install it from that tab.
+   (tags `godot-v<version>`).
+2. Unpack it into your project, so that `addons/pyn/` exists.
 3. Enable **pyn** under Project, Project Settings, Plugins.
 4. Install the [pyn CLI](https://github.com/avalon-initiative/pyn/releases) and sign in once with `pyn login`. If `pyn` is not
    on your `PATH`, set `pyn/cli_path` in Editor Settings.
 
-Needs Godot 4.4 or later (tested on 4.4 and 4.8) and a project inside a pyn repository. Outside a pyn workspace the add-on
+Needs Godot 4.6 or later (tested on 4.6 and 4.8) and a project inside a pyn repository. Outside a pyn workspace the add-on
 runs nothing.
 
 ## What it does
 
-- **Locks dock** (upper left, next to Scene and Import): every lock in the repository, who holds it and when it ends. It
-  follows `pyn locks --watch`, so a lock taken or released elsewhere shows within a moment. When the state cannot be read it
-  keeps the last one and says it is out of date.
-- **A bar in the 2D and 3D editor** (next to the toolbar) while the open scene is exclusive and not yours: "exclusive, not
-  locked by you" with a **Lock** button, or who holds it and until when. It follows the state live and the open tab.
-- **Notifications** at the first edit and at the save of an exclusive file you do not hold: lock it, or it cannot be pushed.
-  Once per file and holder, for scenes, `.tres` and `.res` resources and scripts.
+- **Locks dock** (upper left, next to Scene and Import): every lock in the repository, who holds it and when it ends, also for
+  files outside the project when the project is a subfolder. It follows `pyn locks --watch`, so a lock taken or released
+  elsewhere shows within a moment. When the state cannot be read it keeps the last one and says it is out of date.
+- **A bar in the 2D and 3D editor** while the open scene is exclusive and not yours: "exclusive, not locked by you" with a
+  **Lock** button, or who holds it and until when.
+- **Notifications** at the first edit and at the save of an exclusive scene, resource or script you do not hold: lock it, or
+  it cannot be pushed. Once per file and holder.
 - **pyn: Lock** and **pyn: Unlock** in the FileSystem dock's right-click menu, for one file or a selection. Unlocking a file
   with unsaved changes asks first.
-- **Locking never puts an old version over a newer one.** A scene with unsaved edits is not locked while the server has a
-  newer version: save it first. If the lock changes the file under an open scene that has no unsaved edits, the scene is
-  reloaded; if it has unsaved edits you are asked whether to reload.
-- **Keep Mine / Take Theirs** when a lock finds your saved file older than the server's. Keep Mine puts your version on top
-  of theirs; Take Theirs uses the server's and saves yours as `<file>.mine`; Later leaves both (the file cannot be committed
-  until you choose). Several files are asked one after another.
 
-The add-on never saves, holds back or redirects a save. Godot saves through a temporary file and a rename, so the read-only
-bit of an exclusive file does not stop it: a save always works, and the server refuses to push an exclusive file you have not
-locked. Every window the add-on opens is non-exclusive.
+The add-on reads, warns, locks and unlocks. It never saves, reloads or closes anything, and locking never changes a file's
+content. Saving always works, with or without the lock; the server refuses to push an exclusive file you have not locked.
+
+## When the server has a newer version
+
+Such a file is not locked, because the editor may still show the old version and would save it over the new one. The
+notification says what to do:
+
+- You did not change it: run `pyn update`, switch back to Godot, which loads the new version, then lock it.
+- You changed it: save it, then run `pyn lock --keep-mine <file>` (your version goes on top of theirs) or
+  `pyn lock --take-theirs <file>` (theirs, with yours kept as `<file>.mine`) in the project folder.
+
+If Godot asks whether to reload files that changed on disk, reload them.
 
 ## What is not covered
 
-- Files Godot writes without any hook: `project.godot`, `.import`, `.csproj` and the files Godot rewrites when you rename
-  or move a file. Keep those out of the exclusive paths.
-- Shader files are not noticed at the first edit. External resources edited inside a node's inspector are noticed from Godot
-  4.6 (earlier versions only see a resource open in the inspector itself). Edits made by a script, bypassing the editor's
-  undo history, are not noticed.
-- After a crash of the editor, `pyn locks --watch` ends when it next writes, which can be at the next lock change anywhere
-  in the repository; until then it idles.
+- Files Godot writes by itself: `project.godot`, `.import`, `.csproj` and the files it rewrites when you rename or move a
+  file. Keep those out of the exclusive paths.
+- Shaders and other text files, and edits made by a tool script outside the editor's undo history, are not noticed at the
+  first edit.
+- The add-on ends the pyn CLI when the editor closes or the add-on is disabled. After a crash of the editor, or when
+  `pyn/cli_path` is a script that starts the CLI as another process, `pyn locks --watch` stays idle until the next lock change
+  in the repository and then ends.
 
 ## Develop
 
 | File | What it is |
 | --- | --- |
-| `addons/pyn/pyn_client.gd` | runs the CLI and reads its JSON; every call can be ended; no UI |
-| `addons/pyn/lock_service.gd` | the one store of lock state (dock, bar and menu read it): reads, lock and unlock and the watch |
-| `addons/pyn/lock_watch.gd` | runs `pyn locks --watch --json` on threads |
+| `addons/pyn/pyn_client.gd` | runs the CLI over pipes that never block, and reads its JSON; no UI |
+| `addons/pyn/lock_service.gd` | the one store of lock state, and the one place that locks and unlocks |
+| `addons/pyn/lock_watch.gd` | runs `pyn locks --watch --json` on a thread |
 | `addons/pyn/rules.gd` | what the add-on decides and says, as static functions with tests |
-| `addons/pyn/edit_watch.gd` | notices first edits and saves, and which files have unsaved edits; only reads |
+| `addons/pyn/edit_watch.gd` | notices edits and saves, and which files have unsaved edits; only reads |
 | `addons/pyn/notifier.gd` | the first-edit and save notifications |
 | `addons/pyn/lock_bar.gd` | the bar in the 2D and 3D editor |
-| `addons/pyn/lock_flow.gd` | lock, unlock and the Keep Mine / Take Theirs choice |
-| `addons/pyn/windows.gd` | the small non-exclusive question windows |
 | `addons/pyn/lock_dock.gd`, `lock_menu.gd` | the dock and the FileSystem right-click entries |
 | `addons/pyn/plugin.gd` | adds all of it to the editor |
 

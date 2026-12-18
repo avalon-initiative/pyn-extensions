@@ -51,9 +51,9 @@ jobs:
       - name: Godot add-on
         if: steps.changed.outputs.godot == 'true' || github.event_name == 'workflow_dispatch'
         run: |
-          # 4.4 is the oldest Godot the add-on supports; 4.8 the newest tested.
+          # 4.6 is the oldest Godot the add-on supports; 4.8 the newest tested.
           for spec in \
-            "4.4-stable 3d56a7698bdf7027e41e5e0a930b6b93f89a204eb95b9cd0b8ae25180231994029e211984863a5ebb59759b3e602ae1d042e745ab1b7cbbfeda62652c3936f60" \
+            "4.6-stable 0c1bc5e8dca8f892a9a5fd0628b742f399fbd520e5f0051ecac021c0aa4ea5a8f0d237c8ed6b767b2afda7f7a4b32001118f1b04a82e335a5e35b947a1217940" \
             "4.8-stable 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b"; do
             set -- $spec
             zip="Godot_v$1_linux.x86_64.zip"

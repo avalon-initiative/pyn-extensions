@@ -1,12 +1,13 @@
 @tool
 extends RefCounted
-## The one store of lock state that the dock, the bar and the menu read. Every CLI call runs on a thread.
+## The one store of lock state that the dock, the bar and the menu read, and the one place that locks and unlocks.
+## Every CLI call runs on a thread.
 
 const PynClient := preload("pyn_client.gd")
 const LockWatch := preload("lock_watch.gd")
 const Rules := preload("rules.gd")
 
-## Emitted on the main thread when states changed, with the res:// paths that did (empty when none did but the status did).
+## Emitted on the main thread when states changed, with the keys of the files that did (empty when none did but the status did).
 signal changed(paths: Array)
 ## Emitted when a read or an action starts or ends.
 signal busy_changed
@@ -17,17 +18,13 @@ const FOCUS_REFRESH_AFTER_MS := 30000
 
 var client: PynClient
 var notify: Callable
-## res:// path -> PynClient.classify() result, for the files that have a state.
+## PynClient.to_key() -> PynClient.classify(), for every file on the server.
 var states := {}
 ## Whether a read ever worked. A later failed read keeps the last state and sets `stale`.
 var known := false
 var stale := false
-## Whether pyn keeps exclusive files read-only here (`status --json`).
-var exclusive_read_only := true
 ## Why the state cannot be read, "" when it can.
 var message := ""
-## Called with a res:// path, returns its Rules.Level in the editor; set by the plugin.
-var level_of := func(_path: String) -> int: return Rules.Level.CLOSED
 var user := ""
 var _thread: Thread
 var _checked := false
@@ -60,17 +57,9 @@ func is_busy() -> bool:
 	return _thread != null
 
 
-func watch_pid() -> int:
-	return _watch.pid if _watch else -1
-
-
-## Ends the watch and every CLI call, then waits for the thread, which returns at once.
+## Ends the watch and the running call, which return at once.
 func stop() -> void:
 	_stopped = true
-	# A call that began as the end was asked for is ended again
-	while _thread and _thread.is_alive():
-		client.end()
-		OS.delay_msec(20)
 	client.end()
 	if _watch:
 		_watch.stop()
@@ -78,14 +67,13 @@ func stop() -> void:
 	_join()
 
 
-## `done` gets a report: changed, behind, resolve, older and reload, each a list of res:// paths.
-## `resolve` is "--keep-mine" or "--take-theirs" for a file that answered needs_resolve.
-func lock_files(paths: Array, done := Callable(), resolve := "") -> void:
-	_start(paths, true, done, resolve)
+## Locks res:// files, except those the server has a newer version of: the editor may show, and later save, the old one.
+func lock_files(paths: Array) -> void:
+	_start(paths, true)
 
 
-func unlock_files(paths: Array, done := Callable()) -> void:
-	_start(paths, false, done)
+func unlock_files(paths: Array) -> void:
+	_start(paths, false)
 
 
 ## Reads the state of every file again; a read asked for while one runs follows it.
@@ -111,69 +99,72 @@ func _join() -> void:
 		_thread = null
 
 
-func _start(paths: Array, locking: bool, done := Callable(), resolve := "") -> void:
+func _start(paths: Array, locking: bool) -> void:
 	if _thread:
 		if not paths.is_empty():
-			_queued.append([paths, locking, done, resolve])
+			_queued.append([paths, locking])
 		return
 	_acting = not paths.is_empty()
-	var levels := {}
-	for path in paths:
-		levels[path] = level_of.call(path)
 	_thread = Thread.new()
-	_thread.start(_work.bind(paths, locking, done, resolve, levels))
+	_thread.start(_work.bind(paths, locking))
 	busy_changed.emit()
 
 
-func _work(paths: Array, locking: bool, done: Callable, resolve: String, levels: Dictionary) -> void:
-	var outcome := {"messages": [], "report": {"changed": [], "behind": [], "resolve": [], "older": [], "reload": []},
-		"read": {"ok": false}, "user": user}
+func _work(paths: Array, locking: bool) -> void:
+	var outcome := {"messages": [], "read": {"ok": false}, "user": user}
 	if not PynClient.in_workspace(_project_dir):
 		outcome.read = PynClient.failure("not_pyn", "This project is not in a pyn workspace.")
 	else:
 		if not _checked:
-			var check := client.check()
-			_checked = check.ok
-			outcome.read = check
-			if check.ok:
-				outcome.exclusive_read_only = check.data.get("exclusive_read_only", true)
-			elif not paths.is_empty():
-				outcome.messages.append(check.message)
+			outcome.read = client.check()
+			_checked = outcome.read.ok
+			if not _checked and not paths.is_empty():
+				outcome.messages.append(outcome.read.message)
 		if _checked:
-			for path in paths:
-				if _stopped:
-					break
-				_act(path, locking, resolve, levels.get(path, Rules.Level.CLOSED), outcome)
+			if not paths.is_empty():
+				outcome.messages = _lock(paths) if locking else _unlock(paths)
 			outcome.read = read_states(client, _project_dir, user)
 			if outcome.read.ok:
 				outcome.user = outcome.read.user
-	_finish.call_deferred(outcome, done)
+	_finish.call_deferred(outcome)
 
 
-## Locks or unlocks one file and files it in the report. A file with unsaved edits is not locked while the
-## server is ahead of it, and a file whose content the lock changed is told apart from one it left alone.
-func _act(path: String, locking: bool, resolve: String, level: int, outcome: Dictionary) -> void:
-	var name := PynClient.cli_path(path)
-	var report: Dictionary = outcome.report
-	var behind := false
-	if locking and level == Rules.Level.UNSAVED and resolve.is_empty():
-		behind = client.behind(name).get("behind", false)
-	var before := FileAccess.get_sha256(path) if level != Rules.Level.CLOSED else ""
-	var result := {"ok": true, "data": {}}
-	if not behind:
-		result = client.lock(name, resolve) if locking else client.unlock(name)
-		var text := PynClient.describe(path, result)
-		if not text.is_empty():
-			outcome.messages.append(text)
+## Returns what to tell the user. The revisions are read before the status, so the server refuses the lock of a file
+## that was pushed after either.
+func _lock(paths: Array) -> Array:
+	var files := client.files()
+	if not files.ok:
+		return [files.message]
+	var status := client.status(paths.map(PynClient.cli_path))
+	if not status.ok:
+		return [status.message]
+	var prefix := PynClient.project_prefix(_project_dir)
+	var revisions := PynClient.revisions(files.data, prefix)
+	var newer := PynClient.outdated(status.data, revisions, prefix)
+	var messages := []
+	for path in paths:
+		if path in newer:
+			continue
+		if not revisions.has(path):
+			messages.append("%s is not on the server, so there is nothing to lock." % PynClient.cli_path(path))
+			continue
+		var result := client.lock(PynClient.cli_path(path), revisions[path])
+		if result.get("code", "") == "stale_base" or result.get("data", {}).has("needs_resolve"):
+			newer.append(path)
+		elif not result.ok:
+			messages.append(PynClient.describe(path, result))
+	if not newer.is_empty():
+		messages.append(Rules.newer_text(newer))
+	return messages
+
+
+func _unlock(paths: Array) -> Array:
+	var messages := []
+	for path in paths:
+		var result := client.unlock(PynClient.cli_path(path))
 		if not result.ok:
-			return
-	var needs_resolve: bool = result.data.has("needs_resolve")
-	var changed := before != "" and before != FileAccess.get_sha256(path)
-	var kind := Rules.lock_outcome(level, behind, needs_resolve, changed) if locking else "locked"
-	if kind != "behind" and kind != "resolve":
-		report.changed.append(path)
-	if kind != "locked":
-		report[kind].append(path)
+			messages.append(PynClient.describe(path, result))
+	return messages
 
 
 ## The states of every file seen from the signed-in user (asked for unless `user` is known), or {ok: false}.
@@ -190,7 +181,7 @@ static func read_states(cli: PynClient, project_dir: String, user := "") -> Dict
 	return {"ok": true, "user": user, "prefix": prefix, "states": PynClient.lock_states(files.data, user, prefix)}
 
 
-func _finish(outcome: Dictionary, done: Callable) -> void:
+func _finish(outcome: Dictionary) -> void:
 	_join()
 	if _stopped:
 		return
@@ -206,23 +197,18 @@ func _finish(outcome: Dictionary, done: Callable) -> void:
 	else:
 		_checked = false
 		message = outcome.read.message
-	if outcome.has("exclusive_read_only"):
-		exclusive_read_only = outcome.exclusive_read_only
 	var was_stale := stale
 	var was_known := known
 	known = known or outcome.read.ok
 	stale = not outcome.read.ok
 	for text in outcome.messages:
 		notify.call(text)
-	_reload(outcome.report.changed)
 	busy_changed.emit()
 	if not moved.is_empty() or known != was_known or stale != was_stale or stale:
 		changed.emit(moved)
-	if done.is_valid():
-		done.call(outcome.report)
 	if not _queued.is_empty() and not _stopped:
 		var next: Array = _queued.pop_front()
-		_start(next[0], next[1], next[2], next[3])
+		_start(next[0], next[1])
 	elif _again and not _stopped:
 		_again = false
 		refresh()
@@ -242,15 +228,6 @@ static func diff(before: Dictionary, after: Dictionary) -> Array:
 	return moved
 
 
-## Makes the editor look at the files again; never closes or reloads an open scene.
-func _reload(changed_paths: Array) -> void:
-	if not Engine.is_editor_hint():
-		return
-	var filesystem := EditorInterface.get_resource_filesystem()
-	for path in changed_paths:
-		filesystem.update_file(path)
-
-
 func _follow() -> void:
 	if _watch or (_watch_code != "" and _watch_code != "error"):
 		return
@@ -259,9 +236,7 @@ func _follow() -> void:
 	_watch.ended.connect(_on_watch_ended)
 	_watch_started_ms = Time.get_ticks_msec()
 	_watch_code = ""
-	if not _watch.start(client.cli):
-		_watch = null
-		_retry_watch()
+	_watch.start(client.cli)
 
 
 func _on_watch_line(text: String) -> void:
@@ -310,8 +285,8 @@ func _restart_watch() -> void:
 ## Applies one `locks --watch` document to `states`; returns {path, reread}. A holder that is you needs a read to tell yours from your agent's.
 static func apply_event(states: Dictionary, event: Dictionary, user: String, prefix: String) -> Dictionary:
 	var none := {"path": "", "reread": false}
-	var path := PynClient.to_res_path(str(event.get("path", "")), prefix)
-	if path.is_empty() or not states.has(path):
+	var path := PynClient.to_key(str(event.get("path", "")), prefix)
+	if not states.has(path):
 		return none
 	var info: Dictionary = states[path].duplicate()
 	var holder := str(event.get("holder", "")) if event.get("holder") != null else ""

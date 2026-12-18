@@ -14,7 +14,7 @@ var _told := {}
 func _init(lock_service: LockService, edit_watch: EditWatch) -> void:
 	service = lock_service
 	watch = edit_watch
-	watch.first_edit.connect(_on_edit)
+	watch.edited.connect(_on_edit)
 	watch.saved.connect(_on_saved)
 	service.changed.connect(_on_state)
 
@@ -33,7 +33,7 @@ func _on_state(paths: Array) -> void:
 		if not Rules.warns(service.states.get(path, {})):
 			_told.erase("edit|" + path)
 			_told.erase("save|" + path)
-		elif watch.level_of(path) == Rules.Level.UNSAVED:
+		elif watch.is_unsaved(path):
 			_say("edit", path, Rules.edit_text)
 
 

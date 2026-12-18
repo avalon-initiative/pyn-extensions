@@ -9,12 +9,10 @@ const Rules := preload("rules.gd")
 var service: LockService
 var label := Label.new()
 var button := Button.new()
-var _lock: Callable
 
 
-func _init(lock_service: LockService, lock: Callable) -> void:
+func _init(lock_service: LockService) -> void:
 	service = lock_service
-	_lock = lock
 	name = "PynLockBar"
 	button.text = "Lock"
 	button.pressed.connect(_pressed)
@@ -23,8 +21,8 @@ func _init(lock_service: LockService, lock: Callable) -> void:
 	visible = false
 
 
-func refresh(scene: Node = null) -> void:
-	var path := _path(scene)
+func refresh() -> void:
+	var path := _path()
 	var info: Dictionary = service.states.get(path, {})
 	visible = service.known and Rules.warns(info)
 	if not visible:
@@ -36,10 +34,10 @@ func refresh(scene: Node = null) -> void:
 	button.disabled = service.is_busy()
 
 
-func _path(scene: Node = null) -> String:
-	var root := scene if scene else EditorInterface.get_edited_scene_root()
+func _path() -> String:
+	var root := EditorInterface.get_edited_scene_root()
 	return root.scene_file_path if root else ""
 
 
 func _pressed() -> void:
-	_lock.call([_path()])
+	service.lock_files([_path()])

@@ -209,7 +209,7 @@ def godot(args):
         die("no sample workspace; run `up` first")
     editor = os.environ.get("GODOT", "godot")
     if not shutil.which(editor):
-        die(f"cannot find '{editor}'; set GODOT to the Godot 4.4 or later executable")
+        die(f"cannot find '{editor}'; set GODOT to the Godot 4.6 or later executable")
     install_addon()
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYN_")}
     # The dev folder and port stay, so a test can run pyn as bob through this script

@@ -24,7 +24,8 @@ password or token, and offers no way around a failed sign-in other than telling 
 - Paths **in its JSON** are relative to the repository root.
 
 The two differ when the project is a folder inside the repository. Find the workspace root (the nearest parent holding
-`.pyn/`), remember the project's path below it, and use that prefix to translate. Show nothing for files outside the project.
+`.pyn/`), remember the project's path below it, and use that prefix to translate. Files outside the project appear only in a
+list of locks, with their repository path.
 
 ## Reading state
 
@@ -62,6 +63,10 @@ In a public repository, someone without a role gets locks with only a `path`: sh
   until they hold the lock.
 - A `lock` answer with `needs_resolve` means the local copy is older than the server's. Offer `lock --keep-mine`,
   `lock --take-theirs` (the local copy is saved as `<file>.mine`) or later. Never choose for the user.
+- An editor that keeps an open file in memory, and would later save an old version over a new one, must not lock a file the
+  server has a newer version of. Read `files --json` (its `revision`) and then `status --json` for the file; if it is `behind`,
+  say so and name the commands (`pyn update`, `pyn lock --keep-mine`, `pyn lock --take-theirs`). Otherwise run
+  `lock --base <revision>`: the server refuses it with `stale_base` when somebody has pushed since, and it never changes the file.
 - Exclusive files are read-only on disk until locked. If the editor caches that, reload after lock and unlock.
 - An editor that replaces read-only files when it saves (a write to a temporary file, then a rename) ignores the read-only
   bit, so it does not show that an exclusive file is not yours. Such an editor must warn by itself, at the first edit and at
@@ -76,6 +81,7 @@ A failure is a document `{"version": 1, "error": {"code", "message", ...}}` and 
 | --- | --- |
 | `lock_held` | someone else holds it; `error.lock` says who and until when |
 | `not_lock_holder` | unlocking a lock that is not yours |
+| `stale_base` | with `lock --base`: the server has another revision |
 | `not_exclusive` | the path is shared and needs no lock |
 | `forbidden`, `not_repo_member` | no permission in this repository |
 | `error` | did not come from the server: unreachable, or no workspace |

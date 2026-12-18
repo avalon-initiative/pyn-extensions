@@ -34,7 +34,7 @@ must be outside any git checkout: inside one, `pyn` works on that git repository
 - The first publish of each extension to its store is a separate go; later releases follow the normal release flow.
 - A `vscode-v*` tag attaches the `.vsix` to a GitHub release and publishes it to the Visual Studio Marketplace, through
   Trusted Publishing (no stored token). The Marketplace trusts the workflow by name: renaming `vscode-publish.yml` breaks it.
-- A `godot-v*` tag runs `make check-godot-package` on Godot 4.4 and 4.8, then attaches `pyn-godot-<version>.zip` and its
+- A `godot-v*` tag runs `make check-godot-package` on Godot 4.6 and 4.8, then attaches `pyn-godot-<version>.zip` and its
   `SHA256SUMS.txt` to a GitHub release. The zip holds only `addons/pyn/`, with a LICENSE and a short README, and is the same
   file `make package-godot` builds locally (reproducible: fixed order and timestamps). Nothing is uploaded to the Godot
   Asset Store by the workflow.
