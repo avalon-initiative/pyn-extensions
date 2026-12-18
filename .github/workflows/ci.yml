@@ -57,7 +57,7 @@ jobs:
             "4.8-stable 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b"; do
             set -- $spec
             zip="Godot_v$1_linux.x86_64.zip"
-            curl -fsSL -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/$1/$zip"
+            curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/$1/$zip"
             echo "$2  $RUNNER_TEMP/$zip" | sha512sum -c
             unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
             export GODOT="$RUNNER_TEMP/${zip%.zip}"
@@ -77,7 +77,7 @@ jobs:
         id: vscode-versions
         if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
         run: |
-          stable=$(curl -fsSL https://update.code.visualstudio.com/api/releases/stable | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])')
+          stable=$(curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 https://update.code.visualstudio.com/api/releases/stable | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])')
           echo "stable=$stable" >> "$GITHUB_OUTPUT"
 
       - name: Cache VS Code downloads

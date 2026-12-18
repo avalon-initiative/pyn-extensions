@@ -80,5 +80,5 @@ Behaviour to follow: the [specification](../shared/specifications/behaviour.md).
 
 - Version and changelog: this directory only (`CHANGELOG.md`).
 - Release tag: `godot-v<version>`; the zip is attached to the release page.
-- Published to: the Godot Asset Library (first publish is a separate go).
+- Published to: the Godot Asset Store, by hand from the release page.
 - Supported pyn versions: see [compatibility](../docs/compatibility.md).
