@@ -34,8 +34,22 @@ must be outside any git checkout: inside one, `pyn` works on that git repository
 - The first publish of each extension to its store is a separate go; later releases follow the normal release flow.
 - A `vscode-v*` tag attaches the `.vsix` to a GitHub release and publishes it to the Visual Studio Marketplace, through
   Trusted Publishing (no stored token). The Marketplace trusts the workflow by name: renaming `vscode-publish.yml` breaks it.
+- A `godot-v*` tag runs `make check-godot-package` on Godot 4.4 and 4.8, then attaches `pyn-godot-<version>.zip` and its
+  `SHA256SUMS.txt` to a GitHub release. The zip holds only `addons/pyn/`, with a LICENSE and a short README, and is the same
+  file `make package-godot` builds locally (reproducible: fixed order and timestamps). Nothing is uploaded to the Godot
+  Asset Store by the workflow.
 - The release is then posted to the Discord releases channel. The post opens with the version's changelog section, so start
   that section with one or two sentences for users and put the list below them.
+
+### Releasing the Godot add-on
+
+1. Set `version` in `godot/addons/pyn/plugin.cfg` and add a `## <version>` section to `godot/CHANGELOG.md` (one or two
+   sentences for users, then the list). Merge to `main`.
+2. Run `make check-godot-package GODOT=/path/to/godot` locally, and push the tag `godot-v<version>` on `main` once the owner
+   says go.
+3. The workflow checks that the tag equals the `plugin.cfg` version, builds the zip and creates the GitHub release.
+4. Manual: download `pyn-godot-<version>.zip` from the release page, sign in at https://store.godotengine.org, and upload it
+   as a new version of the PYN asset (the first time, create the asset), pasting the changelog section.
 
 ## Issues and pull requests
 

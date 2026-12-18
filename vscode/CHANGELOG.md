@@ -1,43 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
-- Check Out This Version, Check Out a commit, Unlock, Discard and Accept Current/Incoming read the repository again before they
-  decide, so an edit made a moment before (in a terminal, or an editor with unsaved changes) is asked about and not
-  overwritten. Commit reads what is staged again, so files staged in a terminal are the only ones committed. When the
-  refresh fails, the command stops with the error.
-- The README's sign-in steps work: `pyn config set --global server <url>`, `pyn login <user>`, `pyn clone <owner>/<name>`.
-- Initialize Repository checks that the CLI works with no server before it creates anything, and a repository with no server
-  that an older CLI cannot open says pyn CLI 0.4.8 is needed.
-- A commit's description, an author's name or a path can no longer load an image or show a link in a hover: the text is
-  shown as plain text, line breaks kept.
-- A commit message or file name that starts with `-` is no longer read as an option, and a branch name cannot start with `-`.
-- Publish Branch is offered only when the branch has a commit to publish; pyn CLI 0.4.7 refuses an empty branch.
-- A server that does not answer a refresh within 30 seconds is reported by name, and the next refresh tries again. Commit,
-  push and pull have no time limit.
-- Stage All and Unstage All on an empty group act on the repository the group belongs to, not on another one in the window.
-- Text with accents or symbols is no longer garbled when it arrives split across two reads of the CLI's output.
-- A file that only the server has (pushed by someone else) shows under Incoming Changes, not as an added file under Changes.
-- A background refresh that fails writes the error to the pyn output channel.
-- A repository with no server opens with no error: changes, staging, commits, branches, the timeline, History and the diff
-  against the last commit all work, before the first commit too. The CLI says there is no server (`no_server`), and the
-  Locks view, lock, unlock, renew, push, pull, sync, publish, incoming and outgoing changes, "open in web", the lock prompt
-  and the lock and sync parts of the status bar stay hidden, with no lock watcher running. Exclusive files show their mode,
-  with "locks start with a server", and Commit with `pyn.pushAfterCommit` just commits. Connecting a server later
-  (`pyn config set server`, `pyn config set repo`) is picked up on the next refresh, without a reload. Needs pyn CLI 0.4.8
-  or later; an older one is told so.
-- Source Control offers Initialize Repository (`pyn init`) in a folder with no repository, except one that is already a Git
-  repository; the command is always in the palette.
-- A branch with no upstream shows Publish Branch in the status bar and the Source Control title, and publishes it with
-  `pyn push --set-upstream origin <branch>`. Push, Sync and commit with `pyn.pushAfterCommit` on such a branch ask once, then
-  do the same.
-- Files in commits that are not pushed yet stay visible in an Outgoing Changes group, with Push (or Publish Branch) as its
-  action. An exclusive file diffs against its published revision. In the Locks view a held lock on such a file says
-  "committed, not pushed" and has Push inline.
-- A detached HEAD shows its short hash in the status bar and the History view from the CLI's `head`, so it survives a reload
-  and a checkout made from the command line. A CLI without `head` keeps the old behaviour.
-- History and the Timeline mark a commit that has a description with `…`, and the hover shows it. Needs pyn CLI 0.4.8 or later.
-- A command run while a refresh is under way waits for fresh state, so Push and Sync no longer act on the previous branch.
+Branches, unpublished commits and repositories with no server now work the way you would expect, and several ways to lose an
+edit are closed. Updating is recommended for everyone.
+
+Your work is safer:
+
+- Check Out This Version, Discard, Unlock, Accept Current or Incoming and checking out a commit look at your files again
+  before they act, and count an editor with unsaved changes as an edit. Before, an edit made a moment earlier could be
+  overwritten without a question.
+- Commit sees files you staged in a terminal. Before, it could offer, or with `pyn.smartCommit` make, a commit of everything.
+- Push and Sync no longer act on an earlier state when you run them during a refresh.
+
+New:
+
+- **Publish Branch:** a branch the server does not have yet is published from the status bar or the Source Control title. Push
+  and Sync offer it too.
+- **Outgoing Changes:** files in commits you have not pushed stay visible, with Push next to them. The Locks view says when a
+  lock is waiting for a push.
+- **No server needed (with pyn CLI 0.4.8 or later, not released yet):** a repository made with `pyn init` works for changes,
+  commits, branches and history. Source Control offers Initialize Repository in an empty folder.
+- **Commit descriptions (with pyn CLI 0.4.8 or later):** `…` marks a commit that has one, and the hover shows it.
+- A detached HEAD shows its commit after a reload and after a checkout in a terminal.
+
+Fixed:
+
+- Files that a teammate pushed show under Incoming Changes, not as your own added files.
+- A server that stops answering is reported after 30 seconds. Before, commands waited with no message.
+- Commit messages and file names that start with `-` work.
+- Names and messages from a repository are shown as plain text in hovers.
+- Stage All and Unstage All stay in their own repository when several are open.
+- The README's sign-in steps.
 
 ## 0.1.2
 
