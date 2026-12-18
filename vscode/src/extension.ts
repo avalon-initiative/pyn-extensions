@@ -90,6 +90,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       const root = findRoot(folder.uri.fsPath);
       if (root) roots.add(root);
     }
+    // Also true for a repository that cannot start, so it is not offered Initialize Repository.
+    await vscode.commands.executeCommand('setContext', 'pyn.workspace', roots.size > 0);
     const problem = roots.size ? await cliProblem([...roots][0]) : undefined;
     if (!current()) return;
     if (problem) {
@@ -169,6 +171,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       return undefined;
     }
     return repo;
+  };
+
+  // From the palette with no file open, a repository that has a server is the one meant.
+  const onlineFor = (arg?: unknown): Repository | undefined => {
+    const repo = repoFor(arg);
+    const open = !arg && !target() ? repos.find((r) => !r.serverless) : undefined;
+    return online(repo?.serverless && open ? open : repo);
   };
 
   const target = (arg?: unknown): { repo: Repository; rel: string } | undefined => {
@@ -402,9 +411,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   };
 
   const push = async (arg?: unknown, publish = false) => {
-    let repo = repoFor(groupRepo(arg) ?? arg);
-    if (publish && !arg && !repo?.unpublished) repo = repos.find((r) => r.unpublished) ?? repo;
-    repo = online(repo);
+    const waiting = publish && !arg && !repoFor()?.unpublished ? repos.find((r) => r.unpublished) : undefined;
+    const repo = waiting ?? onlineFor(groupRepo(arg) ?? arg);
     if (!repo) return;
     await repo.refresh();
     const branch = repo.unpublished;
@@ -550,7 +558,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   };
 
   const update = async (arg?: unknown) => {
-    const repo = online(repoFor(groupRepo(arg) ?? arg));
+    const repo = onlineFor(groupRepo(arg) ?? arg);
     if (!repo) return;
     await withProgress('Updating', () => repo.cli.exec(repo.root, ['update']));
     await repo.refresh();
@@ -663,7 +671,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.publishBranch', guard((arg?: unknown) => push(arg, true))),
     vscode.commands.registerCommand('pyn.update', guard(update)),
     vscode.commands.registerCommand('pyn.sync', guard(async (arg?: unknown) => {
-      const repo = online(repoFor(arg));
+      const repo = onlineFor(arg);
       if (!repo) return;
       await repo.refresh();
       // The CLI refuses `update` on a branch the server does not have.

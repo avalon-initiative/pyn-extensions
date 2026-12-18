@@ -162,7 +162,7 @@
       {
         "view": "scm",
         "contents": "No pyn repository in this folder.\n[Initialize Repository](command:pyn.init)\nA pyn repository works with no server. Locks, push and pull start when you connect one.",
-        "when": "workspaceFolderCount != 0 && !pyn.active && (gitOpenRepositoryCount == 0 || !gitOpenRepositoryCount)"
+        "when": "workspaceFolderCount != 0 && !pyn.workspace && (gitOpenRepositoryCount == 0 || !gitOpenRepositoryCount)"
       },
       {
         "view": "pyn.locks",
@@ -221,7 +221,7 @@
     "menus": {
       "commandPalette": [
         { "command": "pyn.publishBranch", "when": "pyn.publishable && pyn.server" },
-        { "command": "pyn.init", "when": "workspaceFolderCount != 0 && !pyn.active" },
+        { "command": "pyn.init", "when": "workspaceFolderCount != 0" },
         { "command": "pyn.push", "when": "pyn.server" },
         { "command": "pyn.update", "when": "pyn.server" },
         { "command": "pyn.sync", "when": "pyn.server" },

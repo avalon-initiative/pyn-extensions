@@ -162,8 +162,7 @@ test('signing in after connecting a server is picked up too', executableOnly, as
   await connectSignedOut();
   next();
   await repo.refresh();
-  assert.equal(repo.serverless, false);
-  assert.equal(repo.me, '');
+  assert.equal(repo.serverless, true, 'nothing is known until the sign-in');
   await connect();
   next();
   await repo.refresh();

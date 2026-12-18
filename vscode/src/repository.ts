@@ -259,7 +259,7 @@ export class Repository implements vscode.Disposable {
     try {
       await this.identify();
     } catch {
-      this.serverless = false;
+      // Signed out or out of reach: nothing is known yet, so the next check decides.
       return;
     }
     if (!this.serverless) this.watchLocks();
@@ -295,7 +295,7 @@ export class Repository implements vscode.Disposable {
   }
 
   private watchLocks(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.watcher) return;
     this.watcher = this.cli.spawnLines(this.root, ['locks', '--watch', '--json'], (line) => {
       const event = parseLockEvent(line);
       if (!event) return;
@@ -330,7 +330,8 @@ export class Repository implements vscode.Disposable {
     if (this.pending) clearTimeout(this.pending);
     this.pending = setTimeout(() => {
       this.pending = undefined;
-      void this.refresh();
+      // The CLI's error is in the output channel.
+      void this.refresh().catch(() => undefined);
     }, delay);
   }
 
@@ -343,7 +344,8 @@ export class Repository implements vscode.Disposable {
       this.refreshing = undefined;
       if (this.again) {
         this.again = false;
-        void this.refresh();
+        // The CLI's error is in the output channel.
+      void this.refresh().catch(() => undefined);
       }
     });
     return this.refreshing;
