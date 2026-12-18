@@ -22,7 +22,7 @@ export class BaseContentProvider implements vscode.TextDocumentContentProvider {
 
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
     const { root, rel, ...ref } = JSON.parse(uri.query) as { root: string; rel: string } & FileRef;
-    const r = await this.cli.run(root, getArgs(rel, ref));
+    const r = await this.cli.run(root, getArgs(rel, ref), undefined, { watch: 'read' });
     return r.code === 0 ? r.stdout : '';
   }
 }

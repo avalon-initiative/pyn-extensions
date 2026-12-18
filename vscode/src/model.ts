@@ -377,16 +377,21 @@ export function isNoServer(e: unknown): boolean {
   return (e as { code?: unknown } | undefined)?.code === 'no_server';
 }
 
-// A refresh asks the CLI for state; a server that does not answer in this long is reported, not waited for.
-export const QUERY_TIMEOUT_MS = 30000;
-
 export function isTimeout(e: unknown): boolean {
   return (e as { code?: unknown } | undefined)?.code === 'timeout';
 }
 
+function serverName(server: string): string {
+  return server ? `The pyn server at ${server}` : 'The pyn server';
+}
+
 export function timeoutText(server: string): string {
-  const who = server ? `The pyn server at ${server}` : 'The pyn server';
-  return `${who} is not answering (no reply in ${QUERY_TIMEOUT_MS / 1000} s). Check the connection; the next refresh tries again.`;
+  return `${serverName(server)} is not answering. Check the connection; the next refresh tries again.`;
+}
+
+// A write is never stopped: it may already have changed something, so it is waited for.
+export function stillWaitingText(server: string, command: string): string {
+  return `${serverName(server)} is not answering. pyn ${command} is still waiting for it.`;
 }
 
 // `unpublished_commits` is absent from CLIs that predate it, which publish an empty branch all the same.
@@ -458,4 +463,66 @@ export function lockTooltip(md: MarkdownSink, state: PathState, waiting: boolean
   }
   if (state.unpushed) md.appendMarkdown('\n\n$(cloud-upload) Committed, not pushed: the lock is waiting on the push.');
   if (waiting) md.appendMarkdown("\n\n$(bell) You'll be told when it is free.");
+}
+
+// A path given to `add` or `restore` is read as a pattern (`tex[1].txt` also matches `tex1.txt`) unless it says it is literal.
+export function literal(rel: string): string {
+  return `:(literal)${rel}`;
+}
+
+export function addArgs(paths: readonly string[]): string[] {
+  return ['add', '--', ...paths.map(literal)];
+}
+
+export function unstageArgs(paths: readonly string[]): string[] {
+  return ['restore', '--staged', '--', ...paths.map(literal)];
+}
+
+// The branch a command was started on and the one it finds after reading the state again; `undefined` when the CLI names none.
+export type Seen = string | null | undefined;
+
+export const branchWord = (b: Seen): string => (b === null ? 'a detached HEAD' : `"${b}"`);
+
+// Empty when nothing changed or the CLI names no branch; else what to ask before going on, with both names.
+export function branchChangeText(seen: Seen, now: Seen, question: string, repo?: string): string | undefined {
+  if (seen === undefined || now === undefined || seen === now) return undefined;
+  const where = repo ? ` in ${repo}` : '';
+  return `The branch${where} was ${branchWord(seen)} when you started, and is ${branchWord(now)} now. ${question}`;
+}
+
+// The branch moved while the state was being read, so what was read belongs to another branch.
+export function branchMovedText(now: Seen, repo?: string): string {
+  return `The branch${repo ? ` in ${repo}` : ''} changed to ${branchWord(now)} while pyn was reading the files. Nothing was done; try again.`;
+}
+
+// Splits selected rows by their repository: a path means another file in the next one.
+export function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
+  const out = new Map<K, T[]>();
+  for (const item of items) out.set(key(item), [...(out.get(key(item)) ?? []), item]);
+  return out;
+}
+
+export function nothingToPublishText(branch: string): string {
+  return `There is nothing to publish: "${branch}" has no commit of its own yet.`;
+}
+
+export function names(paths: readonly string[], max = 5): string {
+  const shown = paths.slice(0, max).join(', ');
+  return paths.length > max ? `${shown} and ${paths.length - max} more` : shown;
+}
+
+// What to ask before Accept Current or Incoming replaces files; `edited` is the part of `paths` changed since the merge.
+export function acceptText(side: 'Current' | 'Incoming', paths: readonly string[], edited: readonly string[], all: boolean): string | undefined {
+  if (!edited.length && !all) return undefined;
+  const what = paths.length === 1 ? paths[0] : `${paths.length} files`;
+  const take = side === 'Current' ? 'your side of the merge' : 'the incoming side of the merge';
+  const head = `${all ? `Accept All ${side}` : `Accept ${side}`} replaces ${what} with ${take}.`;
+  if (!edited.length) return `${head} Replace?`;
+  const verb = edited.length === 1 ? 'has' : 'have';
+  return `${head} ${names(edited)} ${verb} been changed since the merge (edited by hand, conflict markers removed, or changes not saved), and that work is lost. Replace anyway?`;
+}
+
+// Whether `now` is what the merge wrote: conflict markers still there and the content as first seen.
+export function editedSinceMerge(now: string, baseline: string | undefined, markers: boolean): boolean {
+  return !markers || (baseline !== undefined && baseline !== now);
 }
