@@ -2,8 +2,8 @@
 
 Locks for the files that cannot be merged (art, audio, models, scenes), inside the Godot editor.
 
-**Status: early.** The add-on adds a **Locks** dock that lists who holds what, and **Lock** and **Unlock** in the
-FileSystem dock's right-click menu. There is no release. Help is welcome: see [#4](https://github.com/avalon-initiative/pyn-extensions/issues/4).
+**Status: early.** The add-on adds a **Locks** dock that lists who holds what, **Lock** and **Unlock** in the FileSystem dock's
+right-click menu, and a guard that keeps you from writing an exclusive file someone else could hold. There is no release. Help is welcome: see [#4](https://github.com/avalon-initiative/pyn-extensions/issues/4).
 
 ## Try it
 
@@ -31,6 +31,30 @@ The add-on follows `pyn locks --watch --json` in the background, restarts it whe
 disabled or the editor closes. When the watch cannot run (older server, no connection) it reads again when the editor window
 gets focus. Outside a pyn workspace the add-on runs nothing.
 
+## Looking, editing and saving
+
+Godot saves through a temporary file and a rename, so it replaces a read-only file without a word. The read-only bit of an
+exclusive file protects nothing inside the editor, and the add-on does the guarding:
+
+- **Look freely.** Opening an exclusive scene, resource or script asks nothing.
+- **The first edit asks once.** If nobody holds the file: **Lock and Keep Editing**, **Undo My Change** or **Not Now**. If someone
+  else holds it, it says who and until when, with **Undo My Change** or **Keep Looking**. The question comes again only when the
+  file's state changes. Locking keeps the edit open in the editor. A lock answer that needs a side chosen (`needs_resolve`) is
+  only explained for now.
+- **A save of a file you do not hold is held.** Nothing is written; the scene stays marked as unsaved and one dialog offers
+  **Lock and Save**. Save on run, saving on focus loss and Save All go through the same path and ask once, not once per file.
+- **Nothing is lost.** A held save also writes a copy to `.godot/pyn/held/` (keep `.godot/` in `.pyn/ignore`), because Godot
+  believes the save worked and lets you close the editor. The next start offers to open or delete the copies; a copy goes when
+  the real file is saved.
+- Unlocking a file with unsaved changes asks first.
+- When in doubt the add-on stays out of the way: no workspace, state not read yet, a new file, or a file that became writable
+  since the last read all save as usual.
+
+Scenes, `.tres` and `.res` resources and scripts (through the script editor) are covered. Not covered, because Godot writes
+them without a hook: `project.godot`, `.import` and `.csproj`; keep those out of the exclusive paths.
+Shader files are held on save but not noticed at the first edit. Godot 4.4 to 4.8 are supported; on 4.6 and later the dock
+is an `EditorDock`.
+
 In a pyn project of your own, copy `addons/pyn/` into its `addons/` folder, enable **pyn** under Project Settings, Plugins,
 and sign in once with `pyn login`. If `pyn` is not on your `PATH`, set `pyn/cli_path` in Editor Settings.
 
@@ -43,6 +67,10 @@ and sign in once with `pyn login`. If `pyn` is not on your `PATH`, set `pyn/cli_
 | `addons/pyn/lock_service.gd` | the one store of lock state (dock, menu and guard read it): reads, lock and unlock actions and the watch; no UI |
 | `addons/pyn/lock_watch.gd` | runs `pyn locks --watch --json` on threads |
 | `addons/pyn/lock_menu.gd` | the FileSystem dock's right-click entries |
+| `addons/pyn/guard.gd` | the first-edit question, the held save and the copies |
+| `addons/pyn/guard_rules.gd` | what the guard decides, as static functions with tests |
+| `addons/pyn/held_saver.gd` | the `ResourceFormatSaver` that holds a save |
+| `addons/pyn/dialogs.gd` | the small question dialogs |
 | `addons/pyn/plugin.gd` | adds the dock and menu to the editor |
 
 The sample project links to `addons/pyn/` here, so edit these files and reload the plugin to see a change (on Windows

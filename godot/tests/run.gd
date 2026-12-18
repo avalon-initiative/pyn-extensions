@@ -4,6 +4,7 @@ extends SceneTree
 const PynClient := preload("res://addons/pyn/pyn_client.gd")
 const LockService := preload("res://addons/pyn/lock_service.gd")
 const LockWatch := preload("res://addons/pyn/lock_watch.gd")
+const Rules := preload("res://addons/pyn/guard_rules.gd")
 
 var failures := 0
 
@@ -68,6 +69,7 @@ func _init() -> void:
 	expect(PynClient.cli_path("res://art/a.png") == "art/a.png", "gives the CLI a path below the project")
 
 	_test_events(states)
+	_test_rules()
 	expect(PynClient.in_workspace(OS.get_temp_dir()) == DirAccess.dir_exists_absolute(OS.get_temp_dir().path_join(".pyn")), "a folder without .pyn is not a workspace")
 	var scratch := OS.get_temp_dir().path_join("pyn-godot-test-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(scratch.path_join("sub/deeper"))
@@ -146,3 +148,50 @@ func _test_watch() -> void:
 	again.stop()
 	again.stop()
 	expect(not again.is_running(), "stop can be called twice")
+
+
+func _test_rules() -> void:
+	var S := PynClient.State
+	var V := Rules.Verdict
+	var D := Rules.Disk
+	var info := func(state: int) -> Dictionary: return {"state": state, "owner": "bob", "expires_at": "2030-01-01T20:00:00Z"}
+	# known, state (-1: not on the server), disk, exclusive_read_only, expected
+	var rows := [
+		[false, S.FREE, D.READ_ONLY, true, V.OPEN, "state not read yet"],
+		[false, S.TAKEN, D.READ_ONLY, true, V.OPEN, "state not read yet, held by someone"],
+		[true, -1, D.READ_ONLY, true, V.OPEN, "a file the server does not know"],
+		[true, S.SHARED, D.READ_ONLY, true, V.OPEN, "shared and read-only"],
+		[true, S.SHARED, D.WRITABLE, true, V.OPEN, "shared and writable"],
+		[true, S.YOURS, D.WRITABLE, true, V.OPEN, "locked by you"],
+		[true, S.YOURS, D.READ_ONLY, true, V.OPEN, "locked by you, still read-only on disk"],
+		[true, S.FREE, D.READ_ONLY, true, V.FREE, "free and read-only"],
+		[true, S.TAKEN, D.READ_ONLY, true, V.TAKEN, "held by someone and read-only"],
+		[true, S.FREE, D.WRITABLE, true, V.OPEN, "free but writable: locked since the last read"],
+		[true, S.TAKEN, D.WRITABLE, true, V.OPEN, "held but writable: changed since the last read"],
+		[true, S.FREE, D.WRITABLE, false, V.FREE, "free, writable, files are not kept read-only"],
+		[true, S.TAKEN, D.WRITABLE, false, V.TAKEN, "held, writable, files are not kept read-only"],
+		[true, S.FREE, D.READ_ONLY, false, V.FREE, "free and read-only, files are not kept read-only"],
+		[true, S.FREE, D.MISSING, true, V.OPEN, "a free file that is not on disk"],
+		[true, S.TAKEN, D.MISSING, false, V.OPEN, "a held file that is not on disk"],
+	]
+	for row in rows:
+		var entry: Dictionary = {} if row[1] == -1 else info.call(row[1])
+		expect(Rules.verdict(row[0], entry, row[2], row[3]) == row[4], "verdict: " + row[5])
+	expect(Rules.signature(info.call(S.FREE)) != Rules.signature(info.call(S.YOURS)), "a state change changes the signature")
+	var moved: Dictionary = info.call(S.TAKEN)
+	moved.owner = "carol"
+	expect(Rules.signature(info.call(S.TAKEN)) != Rules.signature(moved), "a new holder changes the signature")
+	expect(Rules.signature(info.call(S.TAKEN)) == Rules.signature(info.call(S.TAKEN)), "the same state keeps its signature")
+	expect(Rules.copy_path("res://levels/arena.tscn") == "res://.godot/pyn/held/levels/arena.tscn", "a copy keeps the folder and the extension")
+	expect(Rules.original_of(Rules.copy_path("res://a/b.tres")) == "res://a/b.tres", "a copy maps back to its file")
+	expect(Rules.is_copy(Rules.copy_path("res://a.tscn")) and not Rules.is_copy("res://a.tscn"), "recognizes its own copies")
+	expect(Rules.extensions_for(PackedScene.new()) == PackedStringArray(["tscn", "scn"]), "a scene is held as tscn or scn")
+	expect(Rules.extensions_for(GDScript.new()) == PackedStringArray(["gd", "cs"]), "a script is held as gd or cs")
+	expect(Rules.extensions_for(Shader.new()) == PackedStringArray(["gdshader"]), "a shader is held as gdshader")
+	expect(Rules.extensions_for(Resource.new()) == PackedStringArray(["tres", "res"]), "other resources are held as tres or res")
+	expect(Rules.edit_text("res://a.tscn", V.FREE, info.call(S.FREE)).contains("nobody holds it"), "a free file says nobody holds it")
+	expect(Rules.edit_text("res://a.tscn", V.TAKEN, info.call(S.TAKEN)).contains("locked by bob until 2030-01-01 20:00 UTC"), "a held file says who and until when")
+	var held := Rules.held_text(["res://a.tscn"], ["res://b.tres"], {"res://b.tres": info.call(S.TAKEN)})
+	expect(held.contains("a.tscn") and held.contains("b.tres is locked by bob"), "the held text names both kinds")
+	expect(Rules.held_toast(["res://a.tscn", "res://b.tres"]) == "Not saved, a copy is kept: a.tscn, b.tres.", "the toast is one line naming the files")
+	expect(Rules.unlock_text(["res://a.tscn"]).contains("a.tscn has unsaved changes"), "the unlock text names the file")

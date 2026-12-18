@@ -15,6 +15,20 @@ var _drain: Thread
 var _stopping := false
 
 
+const PID_FILE := "res://.godot/pyn/watch.pid"
+
+
+## Ends a watch a crashed editor left behind. Only on Unix, and only when the process is still a pyn watch.
+static func end_stale() -> void:
+	if OS.get_name() == "Windows" or not FileAccess.file_exists(PID_FILE):
+		return
+	var stale := int(FileAccess.get_file_as_string(PID_FILE))
+	DirAccess.remove_absolute(PID_FILE)
+	var output := []
+	if stale > 1 and OS.execute("ps", ["-p", str(stale), "-o", "args="], output) == 0 and str(output[0]).contains("locks --watch --json"):
+		OS.kill(stale)
+
+
 func is_running() -> bool:
 	return pid > 0 and _reader != null
 
@@ -27,6 +41,10 @@ func start(cli: String) -> bool:
 	if info.is_empty():
 		return false
 	pid = info.pid
+	DirAccess.make_dir_recursive_absolute(PID_FILE.get_base_dir())
+	var file := FileAccess.open(PID_FILE, FileAccess.WRITE)
+	if file:
+		file.store_string(str(pid))
 	_out = info.stdio
 	_err = info.stderr
 	_reader = Thread.new()
@@ -42,6 +60,7 @@ func stop() -> void:
 	if pid > 0:
 		OS.kill(pid)
 	_join()
+	DirAccess.remove_absolute(PID_FILE)
 
 
 func _read() -> void:

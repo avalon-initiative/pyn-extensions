@@ -6,10 +6,13 @@ const PynClient := preload("pyn_client.gd")
 const LockService := preload("lock_service.gd")
 
 var service: LockService
+## Called with the paths to unlock; may ask first.
+var unlock_with: Callable
 
 
 func _init(lock_service: LockService) -> void:
 	service = lock_service
+	unlock_with = lock_service.unlock_files
 
 
 func _popup_menu(paths: PackedStringArray) -> void:
@@ -46,4 +49,4 @@ func _lock(_selected: PackedStringArray, paths: Array) -> void:
 
 
 func _unlock(_selected: PackedStringArray, paths: Array) -> void:
-	service.unlock_files(paths)
+	unlock_with.call(paths)

@@ -5,12 +5,14 @@ const PynClient := preload("pyn_client.gd")
 const LockDock := preload("lock_dock.gd")
 const LockService := preload("lock_service.gd")
 const LockMenu := preload("lock_menu.gd")
+const Guard := preload("guard.gd")
 const CLI_SETTING := "pyn/cli_path"
 
 var _dock: LockDock
 var _frame: Control
 var _service: LockService
 var _menu: LockMenu
+var _guard: Guard
 
 
 func _enter_tree() -> void:
@@ -20,11 +22,19 @@ func _enter_tree() -> void:
 	_menu = LockMenu.new(_service)
 	_add_dock()
 	add_context_menu_plugin(EditorContextMenuPlugin.CONTEXT_SLOT_FILESYSTEM, _menu)
+	# Outside a pyn workspace nothing runs and no save is touched
+	if PynClient.in_workspace(ProjectSettings.globalize_path("res://")):
+		_guard = Guard.new(self, _service)
+		_menu.unlock_with = _guard.unlock
+		_guard.attach()
 	_service.start()
 
 
 func _exit_tree() -> void:
 	remove_context_menu_plugin(_menu)
+	if _guard:
+		_guard.detach()
+		_guard = null
 	_service.stop()
 	_remove_dock()
 

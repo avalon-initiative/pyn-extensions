@@ -212,6 +212,7 @@ func _reload(changed_paths: Array) -> void:
 func _follow() -> void:
 	if _watch or (_watch_code != "" and _watch_code != "error"):
 		return
+	LockWatch.end_stale()
 	_watch = LockWatch.new()
 	_watch.line.connect(_on_watch_line)
 	_watch.ended.connect(_on_watch_ended)
