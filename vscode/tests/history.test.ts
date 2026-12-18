@@ -176,6 +176,8 @@ test('history key follows branch, head, unpublished and behind', () => {
   assert.notEqual(k, historyKey(doc, 1, 0));
   assert.notEqual(k, historyKey(doc, 0, 1));
   assert.notEqual(k, historyKey({ ...doc, current: 'topic' }, 0, 0));
+  const at = (head: string) => historyKey({ ...doc, current: null, head }, 0, 0);
+  assert.notEqual(at('h1'), at('h2'));
   assert.equal(shortId('18bbca9cd679b53d'), '18bbca9cd6');
 });
 
@@ -192,6 +194,8 @@ test('a branch without ahead has no upstream and is published with --set-upstrea
   assert.equal(unpublishedBranch(doc, null), undefined);
   assert.equal(unpublishedBranch(doc, 'gone'), undefined);
   assert.equal(unpublishedBranch(undefined, 'topic'), undefined);
+  const storeOff = { current: 'topic', head: null, branches: [{ name: 'main', head: 'h1' }, { name: 'topic', head: 'h2' }] };
+  assert.equal(unpublishedBranch(storeOff, 'topic'), undefined);
   assert.deepEqual(publishArgs('topic'), ['push', '--set-upstream', 'origin', 'topic']);
 });
 

@@ -253,14 +253,16 @@ export class Repository implements vscode.Disposable {
     }
   }
 
-  // Picks up a server connected from the command line; a failed probe leaves the state as it was.
+  // Picks up a server, and then the sign-in, set up from the command line.
   private async recheckServer(): Promise<void> {
-    if (!recheckDue(this.serverless, this.checkedAt, Date.now())) return;
-    const was = this.serverless;
-    await this.identify().catch(() => {
+    if (!recheckDue(this.serverless || !this.me, this.checkedAt, Date.now())) return;
+    try {
+      await this.identify();
+    } catch {
       this.serverless = false;
-    });
-    if (was && !this.serverless) this.watchLocks();
+      return;
+    }
+    if (!this.serverless) this.watchLocks();
   }
 
   private async supportsHistory(): Promise<boolean> {

@@ -108,7 +108,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         repo.dispose();
         if (!current()) break;
         output.warn(`${root}: ${message(e)}`);
-        if (e instanceof PynError && e.code === 'not_found') void vscode.window.showErrorMessage(e.message);
+        if (e instanceof PynError && (e.code === 'not_found' || e.code === 'cli_too_old')) void vscode.window.showErrorMessage(e.message);
         continue;
       }
       if (!current()) {
@@ -402,7 +402,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   };
 
   const push = async (arg?: unknown, publish = false) => {
-    const repo = online(repoFor(groupRepo(arg) ?? arg));
+    let repo = repoFor(groupRepo(arg) ?? arg);
+    if (publish && !arg && !repo?.unpublished) repo = repos.find((r) => r.unpublished) ?? repo;
+    repo = online(repo);
     if (!repo) return;
     await repo.refresh();
     const branch = repo.unpublished;
@@ -735,8 +737,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       const name = path.basename(res.change.path);
       if (res.outgoing) {
         const committed = res.repo.committedOf(res.change);
-        if (base && committed) await vscode.commands.executeCommand('vscode.diff', base, committed, `${name} (Not Pushed)`);
-        else await vscode.commands.executeCommand('vscode.open', committed ?? res.resourceUri);
+        if (!committed) void vscode.window.showInformationMessage('Showing a commit that is not pushed needs a newer pyn CLI.');
+        else if (base) await vscode.commands.executeCommand('vscode.diff', base, committed, `${name} (Not Pushed)`);
+        else await vscode.commands.executeCommand('vscode.open', committed);
         return;
       }
       if (res.incoming) {
@@ -757,7 +760,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.unlock', guard(async (arg?: unknown) => {
       const t = target(arg);
       if (!t || !online(t.repo)) return;
-      if (t.repo.letterOf(t.rel)) {
+      if (t.repo.letterOf(t.rel) || t.repo.states.get(t.rel)?.unpushed) {
         const pick = await vscode.window.showWarningMessage(
           `${t.rel} has local changes. Unlocking lets someone else change it; your edit may then need to be discarded.`,
           { modal: true },

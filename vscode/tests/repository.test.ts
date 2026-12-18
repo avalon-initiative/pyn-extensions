@@ -76,7 +76,8 @@ async function fixture(t: TestContext, status = BEFORE_FIRST_COMMIT.status) {
       "const fs = require('node:fs');",
       'const args = process.argv.slice(2);',
       `fs.appendFileSync(${JSON.stringify(calls)}, args.join(' ') + '\\n');`,
-      `const solo = fs.readFileSync(${JSON.stringify(mode)}, 'utf8') === 'solo';`,
+      `const mode = fs.readFileSync(${JSON.stringify(mode)}, 'utf8');`,
+      "const solo = mode === 'solo';",
       `const docs = ${JSON.stringify({ ...BEFORE_FIRST_COMMIT, status })};`,
       'const out = (d) => process.stdout.write(JSON.stringify(d) + "\\n");',
       "if (args.includes('--help')) process.exit(0);",
@@ -84,7 +85,7 @@ async function fixture(t: TestContext, status = BEFORE_FIRST_COMMIT.status) {
       "if (args[0] !== '--json') process.exit(0);",
       "const cmd = args[1];",
       "if (cmd === 'locks') { setTimeout(() => {}, 60000); return; }",
-      `if (cmd === 'whoami') { if (solo) { out(${JSON.stringify(NO_SERVER)}); process.exit(128); } out({ user: 'alice', repo: 'o/r', version: 1 }); }`,
+      `if (cmd === 'whoami') { if (solo) { out(${JSON.stringify(NO_SERVER)}); process.exit(128); } if (mode === 'signed-out') { out({ error: { code: 'error', message: 'not signed in' }, version: 1 }); process.exit(128); } out({ user: 'alice', repo: 'o/r', version: 1 }); }`,
       "else if (cmd === 'files' && !solo) out({ files: [{ path: 'a.png', mode: 'exclusive', revision: 3, lock: null }], version: 1 });",
       "else out(docs[cmd]);",
     ].join('\n'),
@@ -95,6 +96,7 @@ async function fixture(t: TestContext, status = BEFORE_FIRST_COMMIT.status) {
   return {
     repo,
     connect: () => writeFile(mode, 'server'),
+    connectSignedOut: () => writeFile(mode, 'signed-out'),
     calls: async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean),
   };
 }
@@ -151,4 +153,20 @@ test('a server connected later is picked up on the next refresh', executableOnly
   assert.equal(repo.me, 'alice');
   assert.equal(repo.stateOf('a.png')?.lock, 'free');
   assert.ok((await calls()).includes('locks --watch --json'));
+});
+
+test('signing in after connecting a server is picked up too', executableOnly, async (t) => {
+  const { repo, connect, connectSignedOut, calls } = await fixture(t);
+  const next = () => ((repo as unknown as { checkedAt: number }).checkedAt = 0);
+  await repo.start();
+  await connectSignedOut();
+  next();
+  await repo.refresh();
+  assert.equal(repo.serverless, false);
+  assert.equal(repo.me, '');
+  await connect();
+  next();
+  await repo.refresh();
+  assert.equal(repo.me, 'alice');
+  assert.equal((await calls()).filter((c) => c === 'locks --watch --json').length, 1);
 });
