@@ -20,6 +20,8 @@ export interface LogEntry {
   author: string;
   at: string;
   summary: string;
+  // The message after the subject; absent from CLIs older than 0.4.8.
+  body?: string;
   published: boolean;
   revision?: number | null;
   deleted?: boolean;
@@ -35,6 +37,20 @@ export function detachedCommit(
 ): string | undefined {
   if (status.branch !== null && status.detached !== true) return undefined;
   return status.head || remembered;
+}
+
+const HOVER_LIMIT = 4000;
+
+// A commit's description as Markdown for a hover. Images stay links, so showing a message fetches nothing.
+export function bodyMarkdown(entry: { body?: string }): string {
+  const text = entry.body?.trim() ?? '';
+  const shown = text.length > HOVER_LIMIT ? `${text.slice(0, HOVER_LIMIT)}\n\n…` : text;
+  return shown.replace(/!(?=\[)/g, '\\!').replace(/\$(?=\()/g, '\\$');
+}
+
+// After the author: `…` marks a commit that has more to read than its subject.
+export function moreMark(entry: { body?: string }): string {
+  return entry.body?.trim() ? '…' : '';
 }
 
 // Ten hex digits, as `pyn log` abbreviates.
