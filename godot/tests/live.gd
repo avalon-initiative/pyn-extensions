@@ -162,11 +162,38 @@ func _run() -> void:
 
 	var choices := PynClient.menu_choices(PackedStringArray(["res://art/enemy.png", "res://README.md"]), menu.states)
 	expect(choices.lock.is_empty() and choices.unlock.is_empty() and choices.taken.size() == 1, "offers no lock or unlock on those")
+	await _live_state_cases()
 	await _newer_version_cases()
 	await _subfolder()
 	await _stale_and_close()
 	done = true
 	quit(1 if failures else 0)
+
+
+## What the watch alone would miss.
+func _live_state_cases() -> void:
+	var hero := "res://art/hero.png"
+	for pid in running(menu.client.cli + " [l]ocks --watch"):
+		OS.execute("kill", [pid])
+	bob(["lock", "art/hero.png"])
+	expect(await _until(func(): return state_of(hero) == PynClient.State.TAKEN), "a lock taken while the watch was down shows by itself")
+	expect(await _until(func(): return menu._watch != null), "the watch runs again")
+
+	menu._watch.stop()
+	menu._watch = null
+	menu._watch_code = "unauthenticated"
+	menu.refresh()
+	await _idle()
+	expect(menu._watch != null, "after a refused sign-in, a good read starts the watch again")
+	bob(["unlock", "art/hero.png"])
+	expect(await _until(func(): return state_of(hero) == PynClient.State.FREE), "and changes arrive")
+
+	var folder := OS.get_environment("PYN_DEV_DIR").path_join("workspace-bob/levels")
+	DirAccess.make_dir_recursive_absolute(folder)
+	write(folder.path_join("brand_new.tscn"), scene("New"))
+	bob(["lock", "levels/brand_new.tscn"])
+	expect(await _until(func(): return state_of("res://levels/brand_new.tscn") == PynClient.State.TAKEN), "a lock on a file that is new to the repository shows by itself")
+	bob(["unlock", "levels/brand_new.tscn"])
 
 
 ## A file the server has a newer version of is never locked and never changed, and the commands in the message work.
@@ -292,7 +319,7 @@ func _stale_and_close() -> void:
 
 func _process(_delta: float) -> bool:
 	frames += 1
-	if not done and frames > 6000:
+	if not done and frames > 20000:
 		print("FAIL the live test never finished")
 		quit(1)
 	OS.delay_msec(5)

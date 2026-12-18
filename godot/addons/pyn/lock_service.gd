@@ -13,6 +13,8 @@ signal changed(paths: Array)
 signal busy_changed
 
 const RESTART_FIRST := 5.0
+## The watch reports changes from when it is connected; a read this much later catches what came before.
+const CATCH_UP := 3.0
 const RESTART_LAST := 60.0
 const FOCUS_REFRESH_AFTER_MS := 30000
 
@@ -28,7 +30,8 @@ var message := ""
 var user := ""
 var _thread: Thread
 var _checked := false
-var _acting := false
+## Whether the next read asks who is signed in: another account may be, after a read that failed.
+var _ask_user := false
 var _again := false
 var _queued := []
 var _stopped := true
@@ -104,7 +107,6 @@ func _start(paths: Array, locking: bool) -> void:
 		if not paths.is_empty():
 			_queued.append([paths, locking])
 		return
-	_acting = not paths.is_empty()
 	_thread = Thread.new()
 	_thread.start(_work.bind(paths, locking))
 	busy_changed.emit()
@@ -123,7 +125,7 @@ func _work(paths: Array, locking: bool) -> void:
 		if _checked:
 			if not paths.is_empty():
 				outcome.messages = _lock(paths) if locking else _unlock(paths)
-			outcome.read = read_states(client, _project_dir, user)
+			outcome.read = read_states(client, _project_dir, "" if _ask_user else user)
 			if outcome.read.ok:
 				outcome.user = outcome.read.user
 	_finish.call_deferred(outcome)
@@ -185,7 +187,6 @@ func _finish(outcome: Dictionary) -> void:
 	_join()
 	if _stopped:
 		return
-	_acting = false
 	_read_ms = Time.get_ticks_msec()
 	var moved := []
 	if outcome.read.ok:
@@ -194,8 +195,12 @@ func _finish(outcome: Dictionary) -> void:
 		moved = diff(states, outcome.read.states)
 		states = outcome.read.states
 		message = ""
+		_ask_user = false
+		# The server answers again, also after a new sign-in, so a watch it refused may be started again
+		_watch_code = ""
 	else:
 		_checked = false
+		_ask_user = true
 		message = outcome.read.message
 	var was_stale := stale
 	var was_known := known
@@ -237,6 +242,14 @@ func _follow() -> void:
 	_watch_started_ms = Time.get_ticks_msec()
 	_watch_code = ""
 	_watch.start(client.cli)
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree:
+		tree.create_timer(CATCH_UP).timeout.connect(_catch_up.bind(_watch))
+
+
+func _catch_up(watch: LockWatch) -> void:
+	if not _stopped and watch == _watch:
+		refresh()
 
 
 func _on_watch_line(text: String) -> void:
@@ -248,9 +261,9 @@ func _on_watch_line(text: String) -> void:
 		_watch_code = doc.error.get("code", "error")
 		return
 	var result := apply_event(states, doc, user, _prefix)
-	if _acting or _thread:
-		# The read that follows covers an action; any other read may have started before the change
-		_again = _again or not _acting
+	if _thread:
+		# The read that runs may have asked before the change
+		_again = true
 		return
 	if result.reread:
 		refresh()
@@ -287,7 +300,8 @@ static func apply_event(states: Dictionary, event: Dictionary, user: String, pre
 	var none := {"path": "", "reread": false}
 	var path := PynClient.to_key(str(event.get("path", "")), prefix)
 	if not states.has(path):
-		return none
+		# A file that was not there at the last read
+		return {"path": "", "reread": event.get("type", "") == "lock.acquired"}
 	var info: Dictionary = states[path].duplicate()
 	var holder := str(event.get("holder", "")) if event.get("holder") != null else ""
 	var expires := str(event.get("expires_at", "")) if event.get("expires_at") != null else ""
