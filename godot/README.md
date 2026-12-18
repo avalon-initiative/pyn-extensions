@@ -6,8 +6,8 @@ unlock from the editor, and a warning before you work on a file you do not hold.
 ## Install
 
 1. Download `pyn-godot-<version>.zip` from the [releases page](https://github.com/avalon-initiative/pyn-extensions/releases)
-   (tags `godot-v<version>`), or find **pyn** in the Asset Library inside Godot (AssetLib tab) once it is published there.
-2. Unpack it into your project, so that `addons/pyn/` exists, or install it from the AssetLib tab.
+   (tags `godot-v<version>`), or find **pyn** in the Asset Store tab inside Godot 4.7 and later once it is published there.
+2. Unpack it into your project, so that `addons/pyn/` exists, or install it from that tab.
 3. Enable **pyn** under Project, Project Settings, Plugins.
 4. Install the [pyn CLI](https://github.com/avalon-initiative/pyn/releases) and sign in once with `pyn login`. If `pyn` is not
    on your `PATH`, set `pyn/cli_path` in Editor Settings.
