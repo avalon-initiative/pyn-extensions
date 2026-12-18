@@ -20,7 +20,8 @@ and the server enforces it. This extension puts all of that in VS Code.
 2. **Sign in and clone** a repository from your PYN server:
 
    ```bash
-   pyn login <user> --server https://<your server>
+   pyn config set --global server https://<your server>
+   pyn login <user>
    pyn clone <owner>/<name>
    ```
 
