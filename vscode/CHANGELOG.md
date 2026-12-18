@@ -8,6 +8,8 @@
 - Files in commits that are not pushed yet stay visible in an Outgoing Changes group, with Push (or Publish Branch) as its
   action. An exclusive file diffs against its published revision. In the Locks view a held lock on such a file says
   "committed, not pushed" and has Push inline.
+- A detached HEAD shows its short hash in the status bar and the History view from the CLI's `head`, so it survives a reload
+  and a checkout made from the command line. A CLI without `head` keeps the old behaviour.
 
 ## 0.1.2
 

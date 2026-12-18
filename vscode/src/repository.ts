@@ -21,7 +21,7 @@ import {
   pathStates,
 } from './model';
 import { baseUri, refUri } from './base';
-import { BranchDoc, LogEntry, branchTitle, detachArgs, historyKey, shortId, unpublishedBranch } from './history';
+import { BranchDoc, LogEntry, branchTitle, detachArgs, detachedCommit, historyKey, shortId, unpublishedBranch } from './history';
 
 const LETTERS: Record<ChangeKind, string> = {
   modified: 'M',
@@ -107,7 +107,7 @@ export class Repository implements vscode.Disposable {
   // False when the CLI refuses `commit --amend` on a pyn server workspace.
   amend = false;
   branches?: BranchDoc;
-  // The commit the extension last detached HEAD at; the CLI's JSON names no detached commit.
+  // The detached HEAD's commit: the status `head`, or what the extension checked out when the CLI names none.
   detachedAt?: string;
   historyKey = '';
   // The current branch while it has no upstream.
@@ -314,7 +314,7 @@ export class Repository implements vscode.Disposable {
       this.history ? this.cli.json<BranchDoc>(this.root, ['branch']).catch(() => this.branches) : undefined,
     ]);
     this.status = status;
-    if (status.branch !== null) this.detachedAt = undefined;
+    this.detachedAt = detachedCommit(status, this.detachedAt);
     this.branches = branches;
     this.unpublished = unpublishedBranch(branches, status.branch);
     this.changes = changesOf(status, files.files);

@@ -8,6 +8,7 @@ import {
   branchTitle,
   checkoutArgs,
   detachArgs,
+  detachedCommit,
   fileRevisions,
   getArgs,
   historyKey,
@@ -192,4 +193,14 @@ test('a branch without ahead has no upstream and is published with --set-upstrea
   assert.equal(unpublishedBranch(doc, 'gone'), undefined);
   assert.equal(unpublishedBranch(undefined, 'topic'), undefined);
   assert.deepEqual(publishArgs('topic'), ['push', '--set-upstream', 'origin', 'topic']);
+});
+
+test('a detached HEAD takes its commit from the CLI, and falls back to the remembered one without `head`', () => {
+  const head = '4174b06770e775a1';
+  assert.equal(detachedCommit({ branch: null, detached: true, head }), head);
+  assert.equal(detachedCommit({ branch: null, detached: true, head }, 'old'), head);
+  assert.equal(detachedCommit({ branch: null }, 'old'), 'old');
+  assert.equal(detachedCommit({ branch: null }), undefined);
+  assert.equal(detachedCommit({ branch: 'main', detached: false, head }, 'old'), undefined);
+  assert.equal(detachedCommit({ head }, 'old'), undefined);
 });

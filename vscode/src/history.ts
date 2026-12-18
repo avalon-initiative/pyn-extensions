@@ -26,6 +26,15 @@ export interface LogEntry {
   mode?: 'shared' | 'exclusive' | null;
 }
 
+// The detached commit: the CLI's `head` when it names one, else the one this extension checked out (older CLIs).
+export function detachedCommit(
+  status: { branch?: string | null; detached?: boolean; head?: string },
+  remembered?: string,
+): string | undefined {
+  if (status.branch !== null && status.detached !== true) return undefined;
+  return status.head || remembered;
+}
+
 // Ten hex digits, as `pyn log` abbreviates.
 export function shortId(id: string | null | undefined): string {
   return (id ?? '').slice(0, 10);
