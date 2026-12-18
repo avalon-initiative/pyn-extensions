@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, readFile, stat } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { ChildProcess } from 'node:child_process';
 import * as vscode from 'vscode';
@@ -33,6 +34,7 @@ import {
   isRelease,
   parseLockEvent,
   pathStates,
+  untrackedOnServer,
 } from './model';
 import { baseUri, refUri } from './base';
 import { BranchDoc, LogEntry, branchTitle, detachArgs, detachedCommit, historyKey, shortId, unpublishedBranch } from './history';
@@ -121,6 +123,8 @@ export class Repository implements vscode.Disposable {
   serverless = false;
   private checkedAt = 0;
   status: StatusDoc = { files: [], counts: {}, unpublished_commits: 0 };
+  // Untracked paths the server also has.
+  clashing: string[] = [];
   changes: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
   states = new Map<string, PathState>();
   // False when the CLI predates `branch --json` and `log --json`: branches, Timeline and history stay hidden.
@@ -494,6 +498,7 @@ export class Repository implements vscode.Disposable {
     this.noUpstream = this.serverless ? undefined : unpublishedBranch(branches, status.branch);
     this.unpublished = hasOwnCommits(status) ? this.noUpstream : undefined;
     this.changes = changesOf(status, files.files, this.serverless);
+    this.clashing = this.serverless ? [] : untrackedOnServer(this.changes.working, files.files);
     this.states = pathStates(files.files, status, this.me, this.serverless);
     const toRes = (list: Change[], staged: boolean) => list.map((c) => new Resource(this, c, staged));
     this.mergeGroup.resourceStates = toRes(this.changes.merge, false);
@@ -521,6 +526,29 @@ export class Repository implements vscode.Disposable {
       const hash = await hashOf(path.join(this.root, rel));
       if (hash !== undefined) this.merged.set(rel, hash);
     }
+  }
+
+  // The clashing paths (of `only`, when given) whose content differs from the server's; the same content is harmless.
+  async clashes(only?: readonly string[]): Promise<string[]> {
+    const out: string[] = [];
+    const dir = await mkdtemp(path.join(tmpdir(), 'pyn-clash-'));
+    try {
+      for (const rel of this.clashing.filter((p) => !only || only.includes(p))) {
+        const copy = path.join(dir, 'server');
+        const same = await this.cli.exec(this.root, ['get', '-o', copy, '--', rel]).then(
+          async () => {
+            const [a, b] = await Promise.all([hashOf(copy), hashOf(path.join(this.root, rel))]);
+            return a !== undefined && a === b;
+          },
+          () => false,
+        );
+        if (!same) out.push(rel);
+        await rm(copy, { force: true });
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    return out;
   }
 
   // Whether a file in Merge Changes was edited since the merge made it, or no longer has its conflict markers.
@@ -653,7 +681,7 @@ export class Repository implements vscode.Disposable {
   }
 }
 
-async function hashOf(file: string): Promise<string | undefined> {
+export async function hashOf(file: string): Promise<string | undefined> {
   // Never through a link, which may lead anywhere.
   if (!(await lstat(file).catch(() => undefined))?.isFile()) return undefined;
   return new Promise((resolve) => {

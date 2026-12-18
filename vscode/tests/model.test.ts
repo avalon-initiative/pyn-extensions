@@ -18,6 +18,11 @@ import {
   mergeFirstText,
   pullBlock,
   pullConflictText,
+  abortEditedText,
+  clashText,
+  commitMergeText,
+  editedAfterMerge,
+  untrackedOnServer,
   PullState,
   hasOwnCommits,
   lockTooltip,
@@ -414,7 +419,7 @@ test('a pull starts when nothing stands in its way', () => {
 
 test('a pull is refused, in this order, with a reason the person can act on', () => {
   assert.match(pullBlock({ ...calm, merging: true, staged: [change('a.txt')] })!, /merge is in progress.*abort the merge/);
-  assert.match(pullBlock({ ...calm, merging: true, abortable: false })!, /^A merge is in progress\. Resolve the files in Merge Changes and commit, then try again\.$/);
+  assert.match(pullBlock({ ...calm, merging: true, abortable: false })!, /^A merge is in progress\. Resolve the files in Merge Changes, stage them and commit, then try again\.$/);
   assert.match(pullBlock({ ...calm, branch: null })!, /detached HEAD/);
   assert.match(pullBlock({ ...calm, noUpstream: 'side' })!, /"side" on the server/);
   assert.match(pullBlock({ ...calm, staged: [change('a.txt')] })!, /staged changes.*a\.txt/);
@@ -440,10 +445,33 @@ test('a push is refused when both sides have commits', () => {
 test('pull messages name the files and the way on', () => {
   assert.equal(
     pullConflictText(['a.txt']),
-    'Pull stopped: a.txt conflicts. Resolve it in Merge Changes, commit, then Sync again. Nothing was pushed.',
+    'Pull stopped: a.txt conflicts. Resolve it in Merge Changes, stage it, commit, then Sync again. Nothing was pushed.',
   );
-  assert.match(pullConflictText(['a', 'b']), /^Pull stopped: a, b conflict\. Resolve them/);
+  assert.match(pullConflictText(['a', 'b']), /^Pull stopped: a, b conflict\. Resolve them in Merge Changes, stage them, commit/);
   assert.match(mergeFirstText(true), /abort the merge/);
   assert.equal(failureText('a\n\nb\nc\nd\ne\n', 'x'), 'b\nc\nd\ne');
   assert.equal(failureText('', 'out\n'), 'out');
+});
+
+test('an untracked file the server also has is a clash; new, deleted and tracked files are not', () => {
+  const entry = (path: string) => ({ path, mode: 'shared' as const, revision: 1, lock: null });
+  const working = [change('a.txt', 'untracked'), change('mine.txt', 'untracked'), change('b.txt'), change('gone.txt', 'untracked')];
+  assert.deepEqual(untrackedOnServer(working, [entry('a.txt'), entry('b.txt')]), ['a.txt']);
+  assert.match(clashText(['a.txt'], 'pull'), /^a\.txt exists on the server and is not tracked here, so pull would skip it\. Rename, move or delete the local file first/);
+  assert.match(clashText(['a', 'b'], 'update'), /^a, b exist on the server and are not tracked here/);
+});
+
+test('only files the merge brought in cleanly and that changed since block an abort', () => {
+  const file = (path: string, states: string[], staged: '-' | 'modified' = '-') => ({ path, mode: 'shared' as const, revision: 1, staged, states, lock: null });
+  const files = [
+    file('conflict.txt', ['unmerged', 'modified', 'merged']),
+    file('untouched.txt', ['behind', 'merged']),
+    file('edited.txt', ['behind', 'merged', 'modified']),
+    file('staged.txt', ['behind', 'merged'], 'modified'),
+    file('open.txt', ['behind', 'merged']),
+    file('mine.txt', ['modified']),
+  ];
+  assert.deepEqual(editedAfterMerge(files, (p) => p === 'open.txt'), ['edited.txt', 'staged.txt', 'open.txt']);
+  assert.match(abortEditedText(['a']), /^a was brought in by the merge and changed since\./);
+  assert.match(commitMergeText(['a', 'b']), /^a, b still conflict\. Resolve them in Merge Changes and stage them, then commit\.$/);
 });

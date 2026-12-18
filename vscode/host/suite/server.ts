@@ -848,7 +848,7 @@ test('Sync stops at a conflict, the merge is resolved in the editor, and Sync ag
   try {
     await command('pyn.sync', repo);
     assert.deepEqual(paths(repo, repo.groups().merge), [rel]);
-    assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => /Resolve it in Merge Changes, commit, then Sync again/.test(t)), JSON.stringify(dialogs.calls));
+    assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => /Resolve it in Merge Changes, stage it, commit, then Sync again/.test(t)), JSON.stringify(dialogs.calls));
     assert.equal(repo.status.unpublished_commits, 1, 'nothing was pushed');
     pyn('bob', 'update');
     assert.equal(fs.readFileSync(path.join(env('PYN_BOB_DIR'), rel), 'utf8'), 'one\nBOB\nthree\n', 'the server still has bob\'s side');
@@ -950,6 +950,177 @@ test('Abort Merge puts the files back after a pull that conflicted', async () =>
   write(root(), rel, 'one\nBOTH\nthree\n');
   pyn('alice', 'add', '.');
   pyn('alice', 'commit', '--message=Resolve an abort');
+  pyn('alice', 'push');
+  await repo.refresh();
+});
+
+const stagedPaths = () =>
+  (JSON.parse(pyn('alice', '--json', 'status').trim().split('\n').pop()!) as { files: { path: string; staged: string }[] }).files
+    .filter((f) => f.staged !== '-')
+    .map((f) => f.path);
+
+// Gives the merge up, then pulls again and publishes a resolution, so the next test starts level with the server.
+async function settleConflict(rel: string): Promise<void> {
+  pyn('alice', 'pull', '--abort');
+  try {
+    pyn('alice', 'pull');
+  } catch {
+    // a conflict ends the pull with a failure
+  }
+  write(root(), rel, 'one\nBOTH\nthree\n');
+  pyn('alice', 'add', '.');
+  pyn('alice', 'commit', '--message=Settle a conflict');
+  pyn('alice', 'push');
+  await repo.refresh();
+}
+
+test('Stage All asks before it stages a file that still has conflict markers', async () => {
+  const rel = `pull/${id}-markers.txt`;
+  await conflict([rel]);
+  const dialogs = stubDialogs();
+  try {
+    await command('pyn.stageAll', repo);
+    assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => t.includes(`${rel} still contains conflict markers`)), JSON.stringify(dialogs.calls));
+    assert.deepEqual(stagedPaths(), [], 'dismissed: nothing is staged');
+    const yes = stubDialogs({ showWarningMessage: 'Stage' });
+    try {
+      await command('pyn.stageAll', repo);
+    } finally {
+      yes.restore();
+    }
+    assert.deepEqual(stagedPaths(), [rel], 'confirmed: staged');
+  } finally {
+    dialogs.restore();
+    await settleConflict(rel);
+  }
+});
+
+test('Commit stops while files are in Merge Changes and names them', async () => {
+  const rel = `pull/${id}-commit.txt`;
+  await conflict([rel]);
+  const dialogs = stubDialogs();
+  try {
+    repo.scm.inputBox.value = 'Too early';
+    await command('pyn.commit', repo);
+    const warned = texts(dialogs.calls, 'showWarningMessage');
+    assert.ok(warned.some((t) => t.includes(rel) && /stage it/.test(t)), JSON.stringify(dialogs.calls));
+    assert.ok(!dialogs.calls.some((c) => /no changes to commit|Stage all/i.test(c.text)), JSON.stringify(dialogs.calls));
+    assert.equal(repo.merging, true);
+  } finally {
+    dialogs.restore();
+    repo.scm.inputBox.value = '';
+    await settleConflict(rel);
+  }
+});
+
+test('a file that is untracked here and on the server stops Pull, Update and Sync, and is asked about before staging', async () => {
+  const rel = `clash/${id}.txt`;
+  bobPushes(rel, 'bob\n', 'Bob adds a file alice already has');
+  write(root(), rel, 'alice\n');
+  await until(repo, 'the clash', () => repo.clashing.includes(rel));
+  const fresh = `clash/${id}-fresh.txt`;
+  const dialogs = stubDialogs();
+  const warned = () => texts(dialogs.calls, 'showWarningMessage');
+  try {
+    for (const name of ['pyn.pull', 'pyn.update', 'pyn.sync']) {
+      dialogs.calls.length = 0;
+      await command(name, repo);
+      assert.ok(warned().some((t) => t.includes(rel) && t.includes('Rename, move or delete the local file')), `${name}: ${JSON.stringify(dialogs.calls)}`);
+      assert.equal(read(rel), 'alice\n');
+    }
+    pyn('bob', 'update');
+    assert.equal(fs.readFileSync(path.join(env('PYN_BOB_DIR'), rel), 'utf8'), 'bob\n', 'the teammate\'s file is untouched');
+
+    dialogs.calls.length = 0;
+    await command('pyn.stageAll', repo);
+    assert.ok(warned().some((t) => t.includes(rel) && t.includes('exists on the server')), JSON.stringify(dialogs.calls));
+    assert.ok(!stagedPaths().includes(rel), 'dismissed: Stage All left it');
+    dialogs.calls.length = 0;
+    await command('pyn.stage', resource(repo.groups().changes, rel));
+    assert.ok(warned().some((t) => t.includes(rel)), JSON.stringify(dialogs.calls));
+    assert.ok(!stagedPaths().includes(rel), 'dismissed: Stage left it');
+
+    write(root(), rel, 'bob\n');
+    write(root(), fresh, 'new here\n');
+    await until(repo, 'both files', () => paths(repo, repo.groups().changes).includes(fresh) && paths(repo, repo.groups().changes).includes(rel));
+    dialogs.calls.length = 0;
+    await command('pyn.pull', repo);
+    await command('pyn.stageAll', repo);
+    assert.deepEqual(warned().filter((t) => /Rename|exists on the server/.test(t)), [], `the same content and a new file are no clash: ${JSON.stringify(dialogs.calls)}`);
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+    fs.rmSync(path.join(root(), rel), { force: true });
+    fs.rmSync(path.join(root(), fresh), { force: true });
+    pyn('alice', 'restore', '--staged', '--', '.');
+    await repo.refresh();
+  }
+});
+
+test('Abort Merge refuses while a file the merge brought in cleanly has been edited, and says which', async () => {
+  const hit = `pull/${id}-hit.txt`;
+  const clean = `pull/${id}-clean2.txt`;
+  const added = `pull/${id}-added.txt`;
+  const lines = (first: string, last: string) => `${first}\nb\nc\nd\ne\nf\ng\n${last}\n`;
+  bobPushes(hit, 'one\ntwo\nthree\n', 'Base of the conflict');
+  bobPushes(clean, lines('a', 'h'), 'Base of a clean merge');
+  await command('pyn.pull', repo);
+  write(root(), hit, 'one\nALICE\nthree\n');
+  write(root(), clean, lines('A', 'h'));
+  await stageAndCommit('Alice side of an abort with edits');
+  bobPushes(hit, 'one\nBOB\nthree\n', 'Bob side');
+  bobPushes(clean, lines('a', 'H'), 'Bob changes the other end');
+  bobPushes(added, 'from the pull\n', 'Bob adds a file');
+  await bothAhead(hit);
+  const dialogs = stubDialogs({ showWarningMessage: 'Abort Merge' });
+  const refused = () => texts(dialogs.calls, 'showWarningMessage').filter((t) => t.includes('brought in by the merge'));
+  try {
+    await command('pyn.pull', repo);
+    assert.deepEqual(paths(repo, repo.groups().merge), [hit]);
+    const merged = read(clean);
+    write(root(), clean, `${merged}typed after the merge\n`);
+    await until(repo, 'the edit', () => paths(repo, repo.groups().changes).includes(clean));
+    await command('pyn.abortMerge', repo);
+    assert.equal(refused().length, 1, JSON.stringify(dialogs.calls));
+    assert.ok(refused()[0].includes(clean));
+    assert.equal(repo.merging, true, 'the merge stays');
+    assert.ok(read(clean).endsWith('typed after the merge\n'), 'the edit stays');
+
+    write(root(), clean, merged);
+    write(root(), added, 'from the pull\nand mine\n');
+    pyn('alice', 'add', '--', added);
+    await until(repo, 'the staged edit', () => paths(repo, repo.groups().staged).includes(added));
+    dialogs.calls.length = 0;
+    await command('pyn.abortMerge', repo);
+    assert.ok(refused()[0]?.includes(added), `a file the pull added and staged again: ${JSON.stringify(dialogs.calls)}`);
+    assert.equal(read(added), 'from the pull\nand mine\n');
+    pyn('alice', 'restore', '--staged', '--', added);
+    write(root(), added, 'from the pull\n');
+
+    await until(repo, 'no edits', () => !paths(repo, repo.groups().changes).includes(added) && !paths(repo, repo.groups().staged).includes(added));
+    const doc = await vscode.workspace.openTextDocument(repo.uriOf(clean));
+    await vscode.window.showTextDocument(doc);
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(doc.uri, new vscode.Position(0, 0), 'unsaved ');
+    await vscode.workspace.applyEdit(edit);
+    dialogs.calls.length = 0;
+    await command('pyn.abortMerge', repo);
+    assert.ok(refused()[0]?.includes(clean), `an unsaved editor counts: ${JSON.stringify(dialogs.calls)}`);
+    assert.equal(repo.merging, true);
+    await command('workbench.action.files.revert');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
+    dialogs.calls.length = 0;
+    await command('pyn.abortMerge', repo);
+    assert.equal(refused().length, 0);
+    assert.equal(repo.merging, false, 'nothing edited: the merge is given up');
+  } finally {
+    dialogs.restore();
+  }
+  await command('pyn.pull', repo);
+  write(root(), hit, 'one\nBOTH\nthree\n');
+  pyn('alice', 'add', '.');
+  pyn('alice', 'commit', '--message=Resolve an abort with edits');
   pyn('alice', 'push');
   await repo.refresh();
 });

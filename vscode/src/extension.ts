@@ -16,6 +16,7 @@ import {
   branchWord,
   addArgs,
   amendArgs,
+  Change,
   branchChangeText,
   branchMovedText,
   nothingToPublishText,
@@ -37,6 +38,12 @@ import {
   needsResolveText,
   pullBlock,
   pullConflictText,
+  abortEditedText,
+  clashText,
+  commitMergeText,
+  editedAfterMerge,
+  stageClashText,
+  stageMarkedText,
   pushesAfterCommit,
   pushHistory,
   renewText,
@@ -444,6 +451,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     return !text || (!!(await vscode.window.showWarningMessage(text, { modal: true }, button)) && settled(repo));
   };
 
+  // Asks about what staging would put in the next commit by mistake: files with conflict markers, and files the server has that are untracked here.
+  const confirmStage = async (repo: Repository, changes: readonly Change[]): Promise<boolean> => {
+    const marked: string[] = [];
+    for (const c of changes.filter((x) => x.kind === 'conflict')) {
+      const text = await vscode.workspace.fs.readFile(repo.uriOf(c.path)).then((b) => Buffer.from(b).toString('utf8'), () => '');
+      if (hasConflictMarkers(text)) marked.push(c.path);
+    }
+    const clash = await repo.clashes(changes.filter((x) => x.kind === 'untracked').map((x) => x.path));
+    const questions = [...(marked.length ? [stageMarkedText(marked)] : []), ...(clash.length ? [stageClashText(clash)] : [])];
+    for (const q of questions) if (!(await vscode.window.showWarningMessage(q, { modal: true }, 'Stage'))) return false;
+    return true;
+  };
+
   const historyKey = (repo: Repository) => `pyn.messages:${repo.root}`;
   const history = (repo: Repository) => context.workspaceState.get<string[]>(historyKey(repo), []);
   const remember = (repo: Repository, msg: string) =>
@@ -492,6 +512,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       void vscode.window.showWarningMessage(block);
       return 'stopped';
     }
+    const clash = await repo.clashes();
+    if (clash.length) {
+      void vscode.window.showWarningMessage(clashText(clash, 'pull'));
+      return 'stopped';
+    }
     const r = await withProgress('Pulling', () => repo.cli.run(repo.root, ['pull'], undefined, { watch: 'write' }));
     await repo.refresh();
     if (r.code === 0) return 'done';
@@ -511,6 +536,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       void vscode.window.showInformationMessage(repo.abort ? 'There is no merge in progress.' : 'This pyn CLI cannot abort a merge.');
       return;
     }
+    const lost = editedAfterMerge(repo.status.files, (p) => unsaved(repo, p));
+    if (lost.length) {
+      void vscode.window.showWarningMessage(abortEditedText(lost), { modal: true });
+      return;
+    }
     const edited = repo.changes.merge.map((c) => c.path).filter((p) => unsaved(repo, p));
     if (edited.length) {
       void vscode.window.showWarningMessage(`Save or revert the unsaved changes in ${names(edited)} first.`);
@@ -523,6 +553,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       'Abort Merge',
     );
     if (!pick || !(await settled(repo))) return;
+    await repo.refresh();
+    const late = editedAfterMerge(repo.status.files, (p) => unsaved(repo, p));
+    if (late.length) {
+      void vscode.window.showWarningMessage(abortEditedText(late), { modal: true });
+      return;
+    }
     await withProgress('Aborting Merge', () => repo.cli.exec(repo.root, ['pull', '--abort'], undefined, 'write'));
     await repo.refresh();
   };
@@ -534,6 +570,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     const msg = await askMessage(repo);
     if (msg === undefined) return;
     await repo.refresh();
+    if (repo.changes.merge.length) {
+      void vscode.window.showWarningMessage(commitMergeText(repo.changes.merge.map((c) => c.path)));
+      return;
+    }
     if (!msg && !repo.merging) {
       void vscode.window.showInformationMessage('A commit needs a message.');
       return;
@@ -785,16 +825,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     return undefined;
   };
 
-  const update = async (arg?: unknown, seenAt?: Seen) => {
+  const update = async (arg?: unknown, seenAt?: Seen): Promise<'done' | 'stopped' | undefined> => {
     const repo = onlineFor(groupRepo(arg) ?? arg);
-    if (!repo) return;
+    if (!repo) return undefined;
     if (seenAt === undefined) {
       const seen = repo.status.branch;
       await repo.refresh();
-      if (!(await stillOn(repo, seen, 'Update', (b) => `Update ${b} instead?`))) return;
+      if (!(await stillOn(repo, seen, 'Update', (b) => `Update ${b} instead?`))) return undefined;
+    }
+    const clash = await repo.clashes();
+    if (clash.length) {
+      void vscode.window.showWarningMessage(clashText(clash, 'update'));
+      return 'stopped';
     }
     await withProgress('Updating', () => repo.cli.exec(repo.root, ['update'], undefined, 'write'));
     await repo.refresh();
+    return 'done';
   };
 
   // `pyn init` in a workspace folder that holds no repository yet.
@@ -933,7 +979,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         if (repo.pull && diverged(repo.status, repo.changes.incoming.length)) {
           if ((await pull(repo, on)) !== 'done') return;
         } else {
-          await update(repo, on ?? null);
+          if ((await update(repo, on ?? null)) === 'stopped') return;
         }
       }
       if (repo.noUpstream && !repo.unpublished) void vscode.window.showInformationMessage(nothingToPublishText(repo.noUpstream));
@@ -942,20 +988,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.stage', guard(async (...args: unknown[]) => {
       const list = resources(...args).filter((r) => !r.incoming && !r.outgoing);
       if (!list.length) return;
-      const marked: string[] = [];
-      for (const r of list.filter((x) => x.change.kind === 'conflict')) {
-        const text = await vscode.workspace.fs.readFile(r.resourceUri).then((b) => Buffer.from(b).toString('utf8'), () => '');
-        if (hasConflictMarkers(text)) marked.push(r.change.path);
-      }
-      if (marked.length) {
-        const pick = await vscode.window.showWarningMessage(
-          `${marked.length === 1 ? marked[0] : `${marked.length} files`} still contain${marked.length === 1 ? 's' : ''} conflict markers. Stage anyway?`,
-          { modal: true },
-          'Stage',
-        );
-        if (!pick) return;
-      }
-      for (const [repo, rows] of groupBy(list, (r) => r.repo)) {
+      const jobs = groupBy(list, (r) => r.repo);
+      for (const [repo, rows] of jobs) if (rows.some((r) => r.change.kind === 'untracked')) await repo.refresh();
+      for (const [repo, rows] of jobs) if (!(await confirmStage(repo, rows.map((r) => r.change)))) return;
+      for (const [repo, rows] of jobs) {
         await repo.cli.exec(repo.root, addArgs(rows.map((r) => r.change.path)));
         await repo.refresh();
       }
@@ -963,6 +999,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.stageAll', guard(async (arg?: unknown) => {
       const repo = repoFor(arg);
       if (!repo) return;
+      await repo.refresh();
+      if (!(await confirmStage(repo, [...repo.changes.merge, ...repo.changes.working]))) return;
       await repo.cli.exec(repo.root, ['add', '.']);
       await repo.refresh();
     })),

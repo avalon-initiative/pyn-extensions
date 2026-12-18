@@ -13,7 +13,17 @@ New:
   says to resolve them, commit, and Sync again. Nothing is pushed after a merge you have not seen conflict-free.
 - **A refused push** offers Pull and Push, or Pull alone, instead of only the CLI's hint.
 - **Committing a merge** with an empty message uses the one the CLI writes.
-- **Abort Merge** gives a pull in progress up, after asking.
+- **Abort Merge** gives a pull in progress up, after asking, and refuses while a file the merge brought in cleanly has been edited,
+  staged again or has unsaved changes: it names the files, so no work is lost.
+
+Safer:
+
+- **Stage All** asks before it stages a file that still has conflict markers, as Stage does.
+- **Pull, Update and Sync** stop when a file here that pyn does not track is also on the server with other content (they skipped
+  it silently, and the next push replaced the teammate's file). The message names the files and says to rename, move or delete
+  the local one. Stage and Stage All ask before adding such a file.
+- **Commit** stops while files are in Merge Changes and names them, instead of saying there is nothing to commit. The messages
+  that tell what to do after a conflict now say to stage the resolved files.
 
 ## 0.2.0
 

@@ -552,7 +552,7 @@ export interface PullState {
 }
 
 export function mergeFirstText(abortable: boolean): string {
-  return `A merge is in progress. Resolve the files in Merge Changes and commit${abortable ? ', or abort the merge' : ''}, then try again.`;
+  return `A merge is in progress. Resolve the files in Merge Changes, stage them and commit${abortable ? ', or abort the merge' : ''}, then try again.`;
 }
 
 // Why `pyn pull` cannot start, from the state the person saw: the CLI refuses these too, and says it less plainly.
@@ -569,7 +569,44 @@ export function pullBlock(s: PullState): string | undefined {
 }
 
 export function pullConflictText(paths: readonly string[]): string {
-  return `Pull stopped: ${names(paths)} ${paths.length === 1 ? 'conflicts' : 'conflict'}. Resolve ${paths.length === 1 ? 'it' : 'them'} in Merge Changes, commit, then Sync again. Nothing was pushed.`;
+  return `Pull stopped: ${names(paths)} ${paths.length === 1 ? 'conflicts' : 'conflict'}. Resolve ${paths.length === 1 ? 'it' : 'them'} in Merge Changes, stage ${paths.length === 1 ? 'it' : 'them'}, commit, then Sync again. Nothing was pushed.`;
+}
+
+// Untracked here while the server has a file at the path: pull and update skip it, and a push would replace the server's.
+export function untrackedOnServer(working: readonly Change[], files: readonly FileEntry[]): string[] {
+  const server = new Set(files.map((f) => f.path));
+  return working.filter((c) => c.kind === 'untracked' && server.has(c.path)).map((c) => c.path);
+}
+
+export function clashText(paths: readonly string[], action: string): string {
+  const many = paths.length > 1;
+  return `${names(paths)} ${many ? 'exist' : 'exists'} on the server and ${many ? 'are' : 'is'} not tracked here, so ${action} would skip ${many ? 'them' : 'it'}. Rename, move or delete the local ${many ? 'files' : 'file'} first, then try again.`;
+}
+
+export function stageClashText(paths: readonly string[]): string {
+  const many = paths.length > 1;
+  return `${names(paths)} ${many ? 'exist' : 'exists'} on the server and ${many ? 'are' : 'is'} not tracked here. Staging ${many ? 'them' : 'it'} replaces the server's ${many ? 'files' : 'file'} on the next push. Stage anyway?`;
+}
+
+export function stageMarkedText(marked: readonly string[]): string {
+  return `${marked.length === 1 ? marked[0] : `${marked.length} files`} still contain${marked.length === 1 ? 's' : ''} conflict markers. Stage anyway?`;
+}
+
+// Files the merge brought in cleanly that were changed since, or are open with unsaved changes: aborting would lose that work.
+export function editedAfterMerge(files: readonly StatusFile[], unsaved: (rel: string) => boolean): string[] {
+  return files
+    .filter((f) => f.states.includes('merged') && !f.states.includes('unmerged'))
+    .filter((f) => f.states.includes('modified') || f.staged !== '-' || unsaved(f.path))
+    .map((f) => f.path);
+}
+
+export function abortEditedText(paths: readonly string[]): string {
+  return `${names(paths)} ${paths.length === 1 ? 'was' : 'were'} brought in by the merge and changed since. Aborting the merge would lose ${paths.length === 1 ? 'that work' : 'those changes'}. Commit or discard ${paths.length === 1 ? 'it' : 'them'} first.`;
+}
+
+export function commitMergeText(paths: readonly string[]): string {
+  const one = paths.length === 1;
+  return `${names(paths)} still ${one ? 'conflicts' : 'conflict'}. Resolve ${one ? 'it' : 'them'} in Merge Changes and stage ${one ? 'it' : 'them'}, then commit.`;
 }
 
 export function divergedText(branch: string | null | undefined): string {
