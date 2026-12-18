@@ -92,6 +92,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgbm1 libasound2t64 libnss3 libgtk-3-0t64
+          # pyn before 0.4.7 cannot discard an edit to a file that is committed but not pushed
+          export PYN_VERSION=0.4.7
           make dev
           for version in 1.90.0 "${{ steps.vscode-versions.outputs.stable }}"; do
             make check-vscode-live VSCODE_VERSION="$version" XVFB="xvfb-run -a"
