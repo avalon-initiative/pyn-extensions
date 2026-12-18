@@ -20,7 +20,7 @@ import {
   parseLockEvent,
   pathStates,
 } from './model';
-import { baseUri } from './base';
+import { baseUri, refUri } from './base';
 import { BranchDoc, LogEntry, branchTitle, detachArgs, historyKey, shortId, unpublishedBranch } from './history';
 
 const LETTERS: Record<ChangeKind, string> = {
@@ -29,6 +29,7 @@ const LETTERS: Record<ChangeKind, string> = {
   deleted: 'D',
   untracked: 'U',
   conflict: 'C',
+  committed: '↑',
 };
 
 const TITLES: Record<ChangeKind, string> = {
@@ -37,6 +38,7 @@ const TITLES: Record<ChangeKind, string> = {
   deleted: 'Deleted',
   untracked: 'Untracked',
   conflict: 'Conflict',
+  committed: 'Committed, not pushed',
 };
 
 export class Resource implements vscode.SourceControlResourceState {
@@ -45,6 +47,7 @@ export class Resource implements vscode.SourceControlResourceState {
     readonly change: Change,
     readonly staged: boolean,
     readonly incoming = false,
+    readonly outgoing = false,
   ) {}
 
   get resourceUri(): vscode.Uri {
@@ -81,6 +84,7 @@ export class Repository implements vscode.Disposable {
   private readonly workingGroup: vscode.SourceControlResourceGroup;
   private readonly mergeGroup: vscode.SourceControlResourceGroup;
   private readonly incomingGroup: vscode.SourceControlResourceGroup;
+  private readonly outgoingGroup: vscode.SourceControlResourceGroup;
   private readonly disposables: vscode.Disposable[] = [];
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
@@ -90,7 +94,7 @@ export class Repository implements vscode.Disposable {
   me = '';
   repoName = '';
   status: StatusDoc = { files: [], counts: {}, unpublished_commits: 0 };
-  changes: Changes = { staged: [], working: [], merge: [], incoming: [] };
+  changes: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
   states = new Map<string, PathState>();
   // False when the CLI predates `branch --json` and `log --json`: branches, Timeline and history stay hidden.
   history = false;
@@ -131,7 +135,9 @@ export class Repository implements vscode.Disposable {
     this.stagedGroup = this.scm.createResourceGroup('staged', 'Staged Changes');
     this.workingGroup = this.scm.createResourceGroup('changes', 'Changes');
     this.incomingGroup = this.scm.createResourceGroup('incoming', 'Incoming Changes');
+    this.outgoingGroup = this.scm.createResourceGroup('outgoing', 'Outgoing Changes');
     this.mergeGroup.hideWhenEmpty = true;
+    this.outgoingGroup.hideWhenEmpty = true;
     this.stagedGroup.hideWhenEmpty = true;
     this.incomingGroup.hideWhenEmpty = true;
     this.disposables.push(
@@ -140,6 +146,7 @@ export class Repository implements vscode.Disposable {
       this.stagedGroup,
       this.workingGroup,
       this.incomingGroup,
+      this.outgoingGroup,
       this.changed,
       this.historyChanged,
     );
@@ -193,6 +200,12 @@ export class Repository implements vscode.Disposable {
   headOf(change: Change): vscode.Uri | undefined {
     if (change.head === null || change.head === undefined) return undefined;
     return baseUri(this.root, change.path, change.head);
+  }
+
+  // The file as committed at HEAD; undefined when the CLI cannot read a commit or does not name HEAD.
+  committedOf(change: Change): vscode.Uri | undefined {
+    const head = this.status.head;
+    return this.local && head ? refUri(this.root, change.path, { commit: head }) : undefined;
   }
 
   async start(): Promise<void> {
@@ -311,6 +324,7 @@ export class Repository implements vscode.Disposable {
     this.stagedGroup.resourceStates = toRes(this.changes.staged, true);
     this.workingGroup.resourceStates = toRes(this.changes.working, false);
     this.incomingGroup.resourceStates = this.changes.incoming.map((c) => new Resource(this, c, false, true));
+    this.outgoingGroup.resourceStates = this.changes.outgoing.map((c) => new Resource(this, c, false, false, true));
     this.scm.count = this.changes.merge.length + this.changes.staged.length + this.changes.working.length;
     this.updateStatusBar();
     this.changed.fire();

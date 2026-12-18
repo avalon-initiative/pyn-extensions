@@ -21,7 +21,7 @@ import {
 } from '../src/history';
 import { Changes } from '../src/model';
 
-const none: Changes = { staged: [], working: [], merge: [], incoming: [] };
+const none: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
 const change = { path: 'a', kind: 'modified' as const, mode: 'shared' as const, revision: 1 };
 
 test('branch title marks working, staged and merge changes', () => {

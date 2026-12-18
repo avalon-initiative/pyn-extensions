@@ -380,7 +380,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   };
 
   const push = async (arg?: unknown, publish = false) => {
-    const repo = repoFor(arg);
+    const repo = repoFor(groupRepo(arg) ?? arg);
     if (!repo) return;
     await repo.refresh();
     const branch = repo.unpublished;
@@ -688,6 +688,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.openChange', guard(async (res: Resource) => {
       const base = res.repo.baseOf(res.change);
       const name = path.basename(res.change.path);
+      if (res.outgoing) {
+        const committed = res.repo.committedOf(res.change);
+        if (base && committed) await vscode.commands.executeCommand('vscode.diff', base, committed, `${name} (Not Pushed)`);
+        else await vscode.commands.executeCommand('vscode.open', committed ?? res.resourceUri);
+        return;
+      }
       if (res.incoming) {
         const head = res.repo.headOf(res.change);
         if (base && head) await vscode.commands.executeCommand('vscode.diff', base, head, `${name} (Incoming)`);
