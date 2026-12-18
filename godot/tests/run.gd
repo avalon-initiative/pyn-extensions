@@ -34,5 +34,33 @@ func _init() -> void:
 	expect(PynClient.to_res_path("game/art/a.png", "game/") == "res://art/a.png", "maps a path in a subfolder")
 	expect(PynClient.to_res_path("tools/a.png", "game/") == "", "drops a path outside the project")
 
+	var held_error := PynClient.parse(128, example("error.lock-held.json"))
+	expect(held_error.lock.owner == "bob", "keeps the lock of a lock_held error")
+	expect(PynClient.describe("res://art/enemy.png", held_error) == "art/enemy.png is locked by bob until 2030-01-01 20:00 UTC.", "names the holder and lease end")
+	expect(PynClient.describe("res://README.md", PynClient.parse(128, example("error.not-exclusive.json"))).contains("not an exclusive path"), "shows the CLI's message otherwise")
+	expect(PynClient.describe("res://a.png", {"ok": true, "data": {"needs_resolve": {"base": 1, "head": 2}}}).contains("--keep-mine"), "explains needs_resolve")
+	expect(PynClient.describe("res://a.png", {"ok": true, "data": {}}) == "", "says nothing on success")
+
+	var files: Dictionary = PynClient.parse(0, example("files.sample.json")).data
+	var states := PynClient.lock_states(files, "alice", "")
+	var states_of := func(path: String): return states[path].state
+	expect(states_of.call("res://README.md") == PynClient.State.SHARED, "a shared file has no lock state")
+	expect(states_of.call("res://art/enemy.png") == PynClient.State.TAKEN and states["res://art/enemy.png"].owner == "bob", "another user's lock is taken")
+	expect(PynClient.lock_states(files, "bob", "")["res://art/enemy.png"].state == PynClient.State.YOURS, "your own lock is yours")
+	expect(PynClient.lock_states(files, "", "")["res://art/enemy.png"].state == PynClient.State.TAKEN, "unknown user never owns a lock")
+	var free_path := ""
+	for path in states:
+		if states[path].state == PynClient.State.FREE:
+			free_path = path
+	expect(free_path != "", "an exclusive file without a lock is free")
+	expect(PynClient.lock_states(files, "alice", "game/").is_empty(), "files outside the project have no state")
+	expect(PynClient.lock_states(files, "alice", "art/").has("res://enemy.png"), "states follow the project prefix")
+
+	var choices := PynClient.menu_choices(PackedStringArray([free_path, "res://art/enemy.png", "res://README.md", "res://art/", "res://unknown.png"]), states)
+	expect(choices.lock == [free_path] and choices.unlock.is_empty() and choices.taken == ["res://art/enemy.png"], "offers lock on free and holder on taken only")
+	expect(PynClient.menu_choices(PackedStringArray(["res://README.md"]), states) == {"lock": [], "unlock": [], "taken": []}, "offers nothing on shared files")
+	expect(PynClient.menu_choices(PackedStringArray(["res://art/enemy.png"]), PynClient.lock_states(files, "bob", "")).unlock.size() == 1, "offers unlock on your own lock")
+	expect(PynClient.cli_path("res://art/a.png") == "art/a.png", "gives the CLI a path below the project")
+
 	expect(PynClient.new("no-such-pyn").check().code == "no_cli", "reports a missing CLI")
 	quit(1 if failures else 0)
