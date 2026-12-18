@@ -212,7 +212,9 @@ def godot(args):
         die(f"cannot find '{editor}'; set GODOT to the Godot 4.4 or later executable")
     install_addon()
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYN_")}
-    env |= {"PYN_BIN": str(binary("cli")), "PYN_CONFIG_DIR": str(DEV / "users" / "alice")}
+    # The dev folder and port stay, so a test can run pyn as bob through this script
+    env |= {"PYN_BIN": str(binary("cli")), "PYN_CONFIG_DIR": str(DEV / "users" / "alice"),
+            "PYN_DEV_DIR": str(DEV), "PYN_DEV_PORT": str(PORT)}
     options = args or ["--editor"]
     return subprocess.call([editor, "--path", str(workspace("alice")), *options], env=env)
 

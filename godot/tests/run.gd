@@ -2,6 +2,8 @@ extends SceneTree
 ## Unit tests; needs no server. Run with `make check-godot`.
 
 const PynClient := preload("res://addons/pyn/pyn_client.gd")
+const LockService := preload("res://addons/pyn/lock_service.gd")
+const LockWatch := preload("res://addons/pyn/lock_watch.gd")
 
 var failures := 0
 
@@ -65,5 +67,82 @@ func _init() -> void:
 	expect(PynClient.menu_choices(PackedStringArray(["res://art/enemy.png"]), PynClient.lock_states(files, "bob", "")).unlock.size() == 1, "offers unlock on your own lock")
 	expect(PynClient.cli_path("res://art/a.png") == "art/a.png", "gives the CLI a path below the project")
 
+	_test_events(states)
+	expect(PynClient.in_workspace(OS.get_temp_dir()) == DirAccess.dir_exists_absolute(OS.get_temp_dir().path_join(".pyn")), "a folder without .pyn is not a workspace")
+	var scratch := OS.get_temp_dir().path_join("pyn-godot-test-%d" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(scratch.path_join("sub/deeper"))
+	expect(not PynClient.in_workspace(scratch.path_join("sub/deeper")), "no .pyn above means no workspace")
+	DirAccess.make_dir_recursive_absolute(scratch.path_join(".pyn"))
+	expect(PynClient.in_workspace(scratch.path_join("sub/deeper")), "a .pyn above makes a workspace")
+	DirAccess.remove_absolute(scratch.path_join(".pyn"))
+	DirAccess.remove_absolute(scratch.path_join("sub/deeper"))
+	DirAccess.remove_absolute(scratch.path_join("sub"))
+	DirAccess.remove_absolute(scratch)
+
 	expect(PynClient.new("no-such-pyn").check().code == "no_cli", "reports a missing CLI")
+	_later.call_deferred()
+
+
+func _later() -> void:
+	if OS.get_name() != "Windows":
+		await _test_watch()
 	quit(1 if failures else 0)
+
+
+func _test_events(base: Dictionary) -> void:
+	var enemy := "res://art/enemy.png"
+	var event := func(type: String, path: String, holder = null, expires = null) -> Dictionary:
+		return {"version": 1, "type": type, "path": path, "holder": holder, "expires_at": expires}
+	var states := base.duplicate(true)
+	var free_path := ""
+	for path in states:
+		if states[path].state == PynClient.State.FREE:
+			free_path = path
+	var result := LockService.apply_event(states, event.call("lock.released", "art/enemy.png"), "alice", "")
+	expect(result.path == enemy and states[enemy].state == PynClient.State.FREE and states[enemy].owner == "", "a release frees the file")
+	result = LockService.apply_event(states, event.call("lock.acquired", "art/enemy.png", "bob", "2030-01-02T00:00:00Z"), "alice", "")
+	expect(result.path == enemy and states[enemy].state == PynClient.State.TAKEN and states[enemy].owner == "bob" and states[enemy].expires_at == "2030-01-02T00:00:00Z", "someone else's lock takes the file")
+	expect(LockService.apply_event(states, event.call("lock.acquired", "art/enemy.png", "bob", "2030-01-02T00:00:00Z"), "alice", "").path == "", "a repeated event changes nothing")
+	result = LockService.apply_event(states, event.call("lock.acquired", "art/enemy.png", "alice", "2030-01-02T00:00:00Z"), "alice", "")
+	expect(result.reread and result.path == "", "a lock by your account is read again to tell your agent's apart")
+	states[enemy] = PynClient.classify({"mode": "exclusive", "lock": {"owner": "alice", "yours": true, "expires_at": "2030-01-01T00:00:00Z"}}, "alice")
+	result = LockService.apply_event(states, event.call("lock.expiring", "art/enemy.png", "alice", "2030-01-01T01:00:00Z"), "alice", "")
+	expect(result.path == enemy and states[enemy].expires_at == "2030-01-01T01:00:00Z" and states[enemy].state == PynClient.State.YOURS, "an expiring lock moves its end")
+	expect(LockService.apply_event(states, event.call("lock.expired", "art/enemy.png"), "alice", "").path == enemy and states[enemy].state == PynClient.State.FREE, "an expired lock frees the file")
+	expect(LockService.apply_event(states, event.call("lock.forced", "art/enemy.png", null, null), "alice", "").path == "", "a file that is free stays free")
+	expect(LockService.apply_event(states, event.call("lock.acquired", "art/hidden.png", "bob"), "alice", "").path == "", "a file with no state is left alone")
+	expect(LockService.apply_event(states, event.call("lock.acquired", "other/enemy.png", "bob"), "alice", "game/").path == "", "a file outside the project is left alone")
+	expect(LockService.apply_event(states, {"type": "lock.later", "path": "art/enemy.png"}, "alice", "").path == "", "an event type from a later version is skipped")
+	expect(LockService.apply_event(states, event.call("lock.acquired", "art/enemy.png", null), "alice", "").path == enemy and states[enemy].owner == "", "a public repository gives no holder")
+	expect(LockService.diff({"a": 1, "b": 2}, {"b": 3, "c": 4}).size() == 3, "a read reports what changed, appeared and went")
+	expect(LockService.diff({"a": 1}, {"a": 1}).is_empty(), "a read of the same state reports nothing")
+
+
+## `echo` stands in for a CLI that prints one line and ends.
+func _test_watch() -> void:
+	var watch := LockWatch.new()
+	var lines := []
+	var ended := [false]
+	watch.line.connect(func(text: String): lines.append(text))
+	watch.ended.connect(func(): ended[0] = true)
+	expect(watch.start("echo"), "starts a process")
+	for i in 500:
+		if ended[0]:
+			break
+		await create_timer(0.01).timeout
+	expect(lines == ["locks --watch --json"] and ended[0], "reads its line and notices that it ended: %s" % [lines])
+	expect(not watch.is_running(), "an ended watch is not running")
+	var missing := LockWatch.new()
+	var missing_ended := [false]
+	missing.ended.connect(func(): missing_ended[0] = true)
+	missing.start("no-such-pyn")
+	for i in 500:
+		if missing_ended[0]:
+			break
+		await create_timer(0.01).timeout
+	expect(missing_ended[0], "a program that cannot run ends the watch at once")
+	var again := LockWatch.new()
+	again.start("cat")
+	again.stop()
+	again.stop()
+	expect(not again.is_running(), "stop can be called twice")

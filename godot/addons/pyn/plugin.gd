@@ -8,26 +8,55 @@ const LockMenu := preload("lock_menu.gd")
 const CLI_SETTING := "pyn/cli_path"
 
 var _dock: LockDock
+var _frame: Control
 var _service: LockService
 var _menu: LockMenu
 
 
 func _enter_tree() -> void:
 	var client := PynClient.new(_cli_path())
-	_dock = LockDock.new(client)
 	_service = LockService.new(client, _toast)
+	_dock = LockDock.new(_service)
 	_menu = LockMenu.new(_service)
-	_dock.reloaded.connect(_service.refresh)
-	_service.finished.connect(_dock.refresh)
-	add_control_to_dock(DOCK_SLOT_LEFT_BR, _dock)
+	_add_dock()
 	add_context_menu_plugin(EditorContextMenuPlugin.CONTEXT_SLOT_FILESYSTEM, _menu)
+	_service.start()
 
 
 func _exit_tree() -> void:
 	remove_context_menu_plugin(_menu)
 	_service.stop()
-	remove_control_from_docks(_dock)
-	_dock.queue_free()
+	_remove_dock()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and _service:
+		_service.refresh_on_focus()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST and _service:
+		_service.stop()
+
+
+## EditorDock from 4.6, where add_control_to_dock is deprecated.
+func _add_dock() -> void:
+	if ClassDB.class_exists("EditorDock"):
+		_frame = ClassDB.instantiate("EditorDock")
+		_frame.set("title", "Locks")
+		_frame.set("default_slot", 3)
+		_frame.set("layout_key", "pyn_locks")
+		_frame.add_child(_dock)
+		call("add_dock", _frame)
+	else:
+		add_control_to_dock(DOCK_SLOT_LEFT_BR, _dock)
+
+
+func _remove_dock() -> void:
+	if _frame:
+		call("remove_dock", _frame)
+		_frame.queue_free()
+		_frame = null
+	else:
+		remove_control_from_docks(_dock)
+		_dock.queue_free()
 
 
 static func _toast(message: String) -> void:

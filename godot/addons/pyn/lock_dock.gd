@@ -1,24 +1,21 @@
 @tool
 extends VBoxContainer
-## Lists the locks on files in this project.
+## Lists the locks on files in this project, from the lock service.
 
 const PynClient := preload("pyn_client.gd")
+const LockService := preload("lock_service.gd")
 
-## Emitted on the main thread when a read finished.
-signal reloaded
-
-var client: PynClient
+var service: LockService
 var tree := Tree.new()
 var message := Label.new()
 var button := Button.new()
-var _thread: Thread
 
 
-func _init(pyn_client: PynClient = null) -> void:
-	client = pyn_client if pyn_client else PynClient.new()
+func _init(lock_service: LockService = null) -> void:
+	service = lock_service
 	name = "Locks"
 	button.text = "Refresh"
-	button.pressed.connect(refresh)
+	button.pressed.connect(service.refresh)
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tree.columns = 2
 	tree.column_titles_visible = true
@@ -28,58 +25,33 @@ func _init(pyn_client: PynClient = null) -> void:
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for child in [button, message, tree]:
 		add_child(child)
+	service.changed.connect(_show)
+	service.busy_changed.connect(_busy)
+	_show()
 
 
-func _ready() -> void:
-	refresh()
+func _busy() -> void:
+	button.disabled = service.is_busy()
+	if service.is_busy() and not service.known:
+		message.text = "Reading locks..."
 
 
-func _exit_tree() -> void:
-	if _thread:
-		_thread.wait_to_finish()
-		_thread = null
-
-
-func is_busy() -> bool:
-	return _thread != null
-
-
-func refresh() -> void:
-	if _thread:
-		return
-	button.disabled = true
-	message.text = "Reading locks..."
-	_thread = Thread.new()
-	_thread.start(_read)
-
-
-func _read() -> void:
-	var result := client.check()
-	if result.ok:
-		result = client.locks()
-	_show.call_deferred(result)
-
-
-func _show(result: Dictionary) -> void:
-	if _thread:
-		_thread.wait_to_finish()
-		_thread = null
-	button.disabled = false
-	reloaded.emit()
+func _show(_paths := []) -> void:
 	tree.clear()
-	if not result.ok:
-		message.text = result.message
+	if not service.known:
+		message.text = service.message if not service.message.is_empty() else "Reading locks..."
 		return
-	var prefix := PynClient.project_prefix(ProjectSettings.globalize_path("res://"))
 	var root := tree.create_item()
-	for lock in result.data.locks:
-		var path := PynClient.to_res_path(lock.path, prefix)
-		if path.is_empty():
+	var paths := service.states.keys()
+	paths.sort()
+	for path in paths:
+		var info: Dictionary = service.states[path]
+		if info.state != PynClient.State.YOURS and info.state != PynClient.State.TAKEN:
 			continue
 		var item := tree.create_item(root)
 		item.set_text(0, path.trim_prefix("res://"))
-		item.set_text(1, lock.get("owner", "someone"))
-		if lock.has("expires_at"):
-			item.set_tooltip_text(1, "Lease ends " + lock.expires_at)
+		item.set_text(1, info.owner if not info.owner.is_empty() else "someone")
+		if not info.expires_at.is_empty():
+			item.set_tooltip_text(1, "Lease ends " + info.expires_at)
 	var count := root.get_child_count()
 	message.text = "No files are locked." if count == 0 else "%d locked" % count

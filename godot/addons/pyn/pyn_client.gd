@@ -82,6 +82,19 @@ static func at_least(version: String, minimum: String) -> bool:
 	return true
 
 
+## Whether the project folder is inside a pyn workspace. Reads folders only, never runs anything.
+static func in_workspace(project_dir: String) -> bool:
+	var folder := project_dir.trim_suffix("/")
+	while true:
+		if DirAccess.dir_exists_absolute(folder.path_join(".pyn")):
+			return true
+		var parent := folder.get_base_dir()
+		if parent == folder:
+			return false
+		folder = parent
+	return false
+
+
 ## The project folder's path below the workspace root ("" at the root), ending in "/" otherwise.
 static func project_prefix(project_dir: String) -> String:
 	var folder := project_dir.trim_suffix("/")
