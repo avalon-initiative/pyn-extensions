@@ -63,9 +63,9 @@ In a public repository, someone without a role gets locks with only a `path`: sh
 - A `lock` answer with `needs_resolve` means the local copy is older than the server's. Offer `lock --keep-mine`,
   `lock --take-theirs` (the local copy is saved as `<file>.mine`) or later. Never choose for the user.
 - Exclusive files are read-only on disk until locked. If the editor caches that, reload after lock and unlock.
-- An editor that replaces read-only files when it saves (a write to a temporary file, then a rename) bypasses the read-only
-  bit. It must hold the save of an exclusive file the user does not hold itself, keep a copy of the user's work so closing
-  the editor cannot lose it, and offer the copy again at the next start.
+- An editor that replaces read-only files when it saves (a write to a temporary file, then a rename) ignores the read-only
+  bit, so it does not show that an exclusive file is not yours. Such an editor must warn by itself, at the first edit and at
+  the save, and never hold or redirect the save.
 
 ## Errors
 

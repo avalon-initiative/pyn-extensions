@@ -1,91 +1,84 @@
 # pyn for Godot
 
-Locks for the files that cannot be merged (art, audio, models, scenes), inside the Godot editor.
+Locks for the files that cannot be merged (art, audio, models, scenes), inside the Godot editor: who holds what, lock and
+unlock from the editor, and a warning before you work on a file you do not hold.
 
-**Status: early.** The add-on adds a **Locks** dock that lists who holds what, **Lock** and **Unlock** in the FileSystem dock's
-right-click menu, and a guard that keeps you from writing an exclusive file someone else could hold. There is no release. Help is welcome: see [#4](https://github.com/avalon-initiative/pyn-extensions/issues/4).
+## Install
 
-## Try it
+1. Download `pyn-godot-<version>.zip` from the [releases page](https://github.com/avalon-initiative/pyn-extensions/releases)
+   (tags `godot-v<version>`), or find **pyn** in the Asset Library inside Godot (AssetLib tab) once it is published there.
+2. Unpack it into your project, so that `addons/pyn/` exists, or install it from the AssetLib tab.
+3. Enable **pyn** under Project, Project Settings, Plugins.
+4. Install the [pyn CLI](https://github.com/avalon-initiative/pyn/releases) and sign in once with `pyn login`. If `pyn` is not
+   on your `PATH`, set `pyn/cli_path` in Editor Settings.
 
-Needs Godot 4.4 or later. From the repository root:
+Needs Godot 4.4 or later (tested on 4.4 and 4.8) and a project inside a pyn repository. Outside a pyn workspace the add-on
+runs nothing.
 
-```bash
-make dev                              # local pyn server and sample project
-make godot GODOT=/path/to/godot       # opens the sample project with the add-on
-```
+## What it does
 
-The Locks dock (lower left) shows `art/enemy.png` held by bob. Change it from a terminal and the dock follows within a
-moment, with no Refresh:
+- **Locks dock** (upper left, next to Scene and Import): every lock in the repository, who holds it and when it ends. It
+  follows `pyn locks --watch`, so a lock taken or released elsewhere shows within a moment. When the state cannot be read it
+  keeps the last one and says it is out of date.
+- **A bar in the 2D and 3D editor** (next to the toolbar) while the open scene is exclusive and not yours: "exclusive, not
+  locked by you" with a **Lock** button, or who holds it and until when. It follows the state live and the open tab.
+- **Notifications** at the first edit and at the save of an exclusive file you do not hold: lock it, or it cannot be pushed.
+  Once per file and holder, for scenes, `.tres` and `.res` resources and scripts.
+- **pyn: Lock** and **pyn: Unlock** in the FileSystem dock's right-click menu, for one file or a selection. Unlocking a file
+  with unsaved changes asks first.
+- **Locking never puts an old version over a newer one.** A scene with unsaved edits is not locked while the server has a
+  newer version: save it first. If the lock changes the file under an open scene that has no unsaved edits, the scene is
+  reloaded; if it has unsaved edits you are asked whether to reload.
+- **Keep Mine / Take Theirs** when a lock finds your saved file older than the server's. Keep Mine puts your version on top
+  of theirs; Take Theirs uses the server's and saves yours as `<file>.mine`; Later leaves both (the file cannot be committed
+  until you choose). Several files are asked one after another.
 
-```bash
-python3 scripts/devserver.py run bob unlock art/enemy.png
-```
+The add-on never saves, holds back or redirects a save. Godot saves through a temporary file and a rename, so the read-only
+bit of an exclusive file does not stop it: a save always works, and the server refuses to push an exclusive file you have not
+locked. Every window the add-on opens is non-exclusive.
 
-Right-click files in the FileSystem dock (one or several): free exclusive files offer **pyn: Lock**, your own locks
-**pyn: Unlock**, and a file someone else holds shows **pyn: locked by <name>** (it explains when the lease ends; there is no
-forced unlock). Shared files get nothing. A refused lock shows a notification; a success is quiet and the dock refreshes. If a
-file changed on the server since your copy, the add-on only says so for now; choose a side with `pyn lock --keep-mine` or
-`--take-theirs` in a terminal. The menu needs Godot 4.4 or later.
+## What is not covered
 
-The add-on follows `pyn locks --watch --json` in the background, restarts it when it ends, and stops it when the plugin is
-disabled or the editor closes. When the watch cannot run (older server, no connection) it reads again when the editor window
-gets focus. Outside a pyn workspace the add-on runs nothing.
-
-## Looking, editing and saving
-
-Godot saves through a temporary file and a rename, so it replaces a read-only file without a word. The read-only bit of an
-exclusive file protects nothing inside the editor, and the add-on does the guarding:
-
-- **Look freely.** Opening an exclusive scene, resource or script asks nothing.
-- **The first edit asks once.** If nobody holds the file: **Lock and Keep Editing**, **Undo My Change** or **Not Now**. If someone
-  else holds it, it says who and until when, with **Undo My Change** or **Keep Looking**. The question comes again only when the
-  file's state changes. Locking keeps the edit open in the editor. A lock answer that needs a side chosen (`needs_resolve`) is
-  only explained for now.
-- **A save of a file you do not hold is held.** Nothing is written; the scene stays marked as unsaved and one dialog offers
-  **Lock and Save**. Save on run, saving on focus loss and Save All go through the same path and ask once, not once per file.
-- **Nothing is lost.** A held save also writes a copy to `.godot/pyn/held/` (keep `.godot/` in `.pyn/ignore`), because Godot
-  believes the save worked and lets you close the editor. The next start offers to open or delete the copies; a copy goes when
-  the real file is saved.
-- Unlocking a file with unsaved changes asks first.
-- When in doubt the add-on stays out of the way: no workspace, state not read yet, a new file, or a file that became writable
-  since the last read all save as usual.
-
-Scenes, `.tres` and `.res` resources and scripts (through the script editor) are covered. Not covered, because Godot writes
-them without a hook: `project.godot`, `.import` and `.csproj`; keep those out of the exclusive paths.
-Shader files are held on save but not noticed at the first edit. Godot 4.4 to 4.8 are supported; on 4.6 and later the dock
-is an `EditorDock`.
-
-In a pyn project of your own, copy `addons/pyn/` into its `addons/` folder, enable **pyn** under Project Settings, Plugins,
-and sign in once with `pyn login`. If `pyn` is not on your `PATH`, set `pyn/cli_path` in Editor Settings.
+- Files Godot writes without any hook: `project.godot`, `.import`, `.csproj` and the files Godot rewrites when you rename
+  or move a file. Keep those out of the exclusive paths.
+- Shader files are not noticed at the first edit. External resources edited inside a node's inspector are noticed from Godot
+  4.6 (earlier versions only see a resource open in the inspector itself). Edits made by a script, bypassing the editor's
+  undo history, are not noticed.
+- After a crash of the editor, `pyn locks --watch` ends when it next writes, which can be at the next lock change anywhere
+  in the repository; until then it idles.
 
 ## Develop
 
 | File | What it is |
 | --- | --- |
-| `addons/pyn/pyn_client.gd` | runs the CLI and reads its JSON; no UI |
-| `addons/pyn/lock_dock.gd` | the dock; shows what the lock service holds |
-| `addons/pyn/lock_service.gd` | the one store of lock state (dock, menu and guard read it): reads, lock and unlock actions and the watch; no UI |
+| `addons/pyn/pyn_client.gd` | runs the CLI and reads its JSON; every call can be ended; no UI |
+| `addons/pyn/lock_service.gd` | the one store of lock state (dock, bar and menu read it): reads, lock and unlock and the watch |
 | `addons/pyn/lock_watch.gd` | runs `pyn locks --watch --json` on threads |
-| `addons/pyn/lock_menu.gd` | the FileSystem dock's right-click entries |
-| `addons/pyn/guard.gd` | the first-edit question, the held save and the copies |
-| `addons/pyn/guard_rules.gd` | what the guard decides, as static functions with tests |
-| `addons/pyn/held_saver.gd` | the `ResourceFormatSaver` that holds a save |
-| `addons/pyn/dialogs.gd` | the small question dialogs |
-| `addons/pyn/plugin.gd` | adds the dock and menu to the editor |
+| `addons/pyn/rules.gd` | what the add-on decides and says, as static functions with tests |
+| `addons/pyn/edit_watch.gd` | notices first edits and saves, and which files have unsaved edits; only reads |
+| `addons/pyn/notifier.gd` | the first-edit and save notifications |
+| `addons/pyn/lock_bar.gd` | the bar in the 2D and 3D editor |
+| `addons/pyn/lock_flow.gd` | lock, unlock and the Keep Mine / Take Theirs choice |
+| `addons/pyn/windows.gd` | the small non-exclusive question windows |
+| `addons/pyn/lock_dock.gd`, `lock_menu.gd` | the dock and the FileSystem right-click entries |
+| `addons/pyn/plugin.gd` | adds all of it to the editor |
 
-The sample project links to `addons/pyn/` here, so edit these files and reload the plugin to see a change (on Windows
-without symlink rights it is a copy: run `make godot` again).
+From the repository root:
 
 ```bash
+make dev                              # local pyn server and sample project
+make godot GODOT=/path/to/godot       # opens the sample project with the add-on
+python3 scripts/devserver.py run bob unlock art/enemy.png   # change a lock from a terminal; the dock follows
 make check-godot GODOT=/path/to/godot         # unit tests, no server needed
-make check-godot-live GODOT=/path/to/godot    # the service and dock against the dev server, watch included
+make check-godot-live GODOT=/path/to/godot    # against the dev server
+make check-godot-package GODOT=/path/to/godot # the release zip loads with no errors
 ```
 
 Behaviour to follow: the [specification](../shared/specifications/behaviour.md).
 
 ## Releases
 
-- Version and changelog: this directory only (`CHANGELOG.md` once the first release is cut).
-- Release tag: `godot-v<version>`.
+- Version and changelog: this directory only (`CHANGELOG.md`).
+- Release tag: `godot-v<version>`; the zip is attached to the release page.
 - Published to: the Godot Asset Library (first publish is a separate go).
 - Supported pyn versions: see [compatibility](../docs/compatibility.md).
