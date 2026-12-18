@@ -25,7 +25,6 @@ func _init(lock_service: LockService = null) -> void:
 	tree.set_column_expand(1, false)
 	tree.set_column_custom_minimum_width(1, 70)
 	tree.set_column_clip_content(0, true)
-	tree.custom_minimum_size.x = 220 * EditorInterface.get_editor_scale()
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for child in [button, message, tree]:
 		add_child(child)

@@ -23,6 +23,7 @@ func _enter_tree() -> void:
 	_dock.title = "Locks"
 	_dock.default_slot = EditorDock.DOCK_SLOT_LEFT_UL
 	_dock.layout_key = "pyn_locks"
+	_dock.custom_minimum_size.x = 240 * EditorInterface.get_editor_scale()
 	_dock.add_child(LockDock.new(_service))
 	add_dock(_dock)
 	# Outside a pyn workspace nothing runs
