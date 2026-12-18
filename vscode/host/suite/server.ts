@@ -542,7 +542,7 @@ test('Stage, Unstage, Discard and the lock commands act on every selected row', 
     await until(repo, 'the edits', () => rels.every((r) => paths(repo, repo.groups().changes).includes(r)));
     await command('pyn.discard', ...rows().slice(0, 2));
     const left = paths(repo, repo.groups().changes).filter((p) => p.startsWith('rows/'));
-    assert.deepEqual(left, [rels[2]], `two of three were discarded, left: ${left.join(', ')}`);
+    assert.deepEqual(left, [rels[2]], `two of three were discarded, left: ${left.join(', ')}; shown: ${JSON.stringify(dialogs.calls)}`);
     assert.equal(fs.readFileSync(path.join(root(), rels[0]), 'utf8'), 'x\n');
     noErrors(dialogs.calls);
   } finally {
