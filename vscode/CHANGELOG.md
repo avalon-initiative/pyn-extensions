@@ -3,7 +3,7 @@
 ## 0.2.1
 
 Teamwork on one branch no longer needs a terminal: Pull is here, and Sync works when you and a teammate both have commits.
-It also closes two ways to push something by mistake, so updating is recommended.
+It also closes three ways to push over a teammate's work by mistake, so updating is recommended.
 
 New:
 
@@ -19,6 +19,8 @@ Safer:
 - Stage All asks before it stages a file that still has conflict markers, as Stage does.
 - Pull, Update and Sync stop when a file you have not added is also on the server with other content. Before, the file was
   skipped without a word and your next push replaced your teammate's.
+- Update and Sync stop when you changed a file a teammate changed too. Before, the file was skipped, and after your next
+  commit and push the teammate's change was gone. Commit first, and Sync merges both.
 - Commit names the files that still conflict instead of saying there is nothing to commit.
 
 ## 0.2.0

@@ -29,6 +29,7 @@ import {
   timeoutText,
   PathState,
   amendSupported,
+  updateBlock,
   canRenew,
   changesOf,
   cliVersionProblem,
@@ -474,4 +475,18 @@ test('only files the merge brought in cleanly and that changed since block an ab
   assert.deepEqual(editedAfterMerge(files, (p) => p === 'open.txt'), ['edited.txt', 'staged.txt', 'open.txt']);
   assert.match(abortEditedText(['a']), /^a was brought in by the merge and changed since\./);
   assert.match(commitMergeText(['a', 'b']), /^a, b still conflict\. Resolve them in Merge Changes and stage them, then commit\.$/);
+});
+
+test('update stops for a changed file that has a newer version, and for nothing else', () => {
+  const c = (path: string, kind: 'modified' | 'untracked' = 'modified') => ({ path, kind, mode: 'shared' as const, revision: 1 });
+  const state = (staged: string[], working: string[], incoming: string[]) => ({
+    staged: staged.map((p) => c(p)),
+    working: working.map((p) => c(p)),
+    incoming: incoming.map((p) => c(p)),
+  });
+  assert.match(updateBlock(state([], ['a'], ['a', 'b']), []) ?? '', /of a,/);
+  assert.match(updateBlock(state(['b'], [], ['a', 'b']), []) ?? '', /of b,/);
+  assert.match(updateBlock(state([], [], ['a']), ['a']) ?? '', /of a,/);
+  assert.equal(updateBlock(state(['x'], ['y'], ['a']), []), undefined);
+  assert.equal(updateBlock({ ...state([], [], ['a']), working: [c('a', 'untracked')] }, []), undefined);
 });

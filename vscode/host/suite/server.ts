@@ -918,6 +918,55 @@ test('a refused push offers Pull and Push, and nothing is pushed until it is cho
   }
 });
 
+test('an edit to a file bob changed stops Sync and Update, and after a commit Sync merges both', async () => {
+  const rel = `pull/${id}-both.txt`;
+  bobPushes(rel, '1\n2\n3\n4\n5\n6\n', 'Base of both');
+  await command('pyn.pull', repo);
+  bobPushes(rel, '1\n2\n3\n4\n5\n6 bob\n', 'Bob changes the end');
+  write(root(), rel, '1 alice\n2\n3\n4\n5\n6\n');
+  await until(repo, 'both changes', () => paths(repo, repo.groups().incoming).includes(rel) && paths(repo, repo.groups().changes).includes(rel));
+  const dialogs = stubDialogs();
+  try {
+    for (const name of ['pyn.sync', 'pyn.update']) {
+      dialogs.calls.length = 0;
+      await command(name, repo);
+      assert.ok(texts(dialogs.calls, 'showWarningMessage').some((t) => t.includes(rel)), `${name}: ${JSON.stringify(dialogs.calls)}`);
+      assert.ok(paths(repo, repo.groups().incoming).includes(rel), `${name} did not move past bob's version`);
+    }
+    await stageAndCommit('Alice changes the start');
+    await command('pyn.sync', repo);
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+  }
+  pyn('bob', 'update');
+  assert.equal(fs.readFileSync(path.join(env('PYN_BOB_DIR'), rel), 'utf8'), '1 alice\n2\n3\n4\n5\n6 bob\n', 'both changes are on the server');
+});
+
+test('Sync offers a pull when bob only deleted a file', async () => {
+  const gone = `pull/${id}-gone.txt`;
+  bobPushes(gone, 'x\n', 'A file to delete');
+  await command('pyn.pull', repo);
+  pyn('bob', 'rm', '--', gone);
+  pyn('bob', 'commit', '--message=Delete it');
+  pyn('bob', 'push');
+  const mine = `pull/${id}-kept.txt`;
+  write(root(), mine, 'mine\n');
+  await stageAndCommit(`Alice adds ${mine}`);
+  const dialogs = stubDialogs({ showWarningMessage: 'Pull and Push' });
+  try {
+    await command('pyn.sync', repo);
+    assert.ok(texts(dialogs.calls, 'showWarningMessage').length, 'a pull was offered');
+    noErrors(dialogs.calls);
+    assert.equal(repo.status.unpublished_commits, 0);
+    assert.ok(!fs.existsSync(path.join(root(), gone)), 'the deletion came in');
+  } finally {
+    dialogs.restore();
+  }
+  pyn('bob', 'update');
+  assert.ok(fs.existsSync(path.join(env('PYN_BOB_DIR'), mine)));
+});
+
 test('Abort Merge puts the files back after a pull that conflicted', async () => {
   const rel = `pull/${id}-abort.txt`;
   bobPushes(rel, 'one\ntwo\nthree\n', 'Base of an abort');
