@@ -4,6 +4,7 @@ extends RefCounted
 
 const PynClient := preload("pyn_client.gd")
 
+
 static func is_scene(path: String) -> bool:
 	return path.get_extension() in ["tscn", "scn"]
 
@@ -47,7 +48,7 @@ static func save_text(path: String, info: Dictionary) -> String:
 static func newer_text(paths: Array) -> String:
 	var file := '"%s"' % PynClient.cli_path(paths[0]) if paths.size() == 1 else "<file>"
 	return ("Not locked, because the server has a newer version: %s.\n" % names(paths)
-		+ "Not changed by you: run `pyn update`, switch back to Godot, then lock it.\n"
+		+ "Not changed by you: run `pyn update`, switch back to Godot and let it reload, then lock it.\n"
 		+ "Changed by you: save it, then run `pyn lock --keep-mine %s` or `pyn lock --take-theirs %s`." % [file, file])
 
 

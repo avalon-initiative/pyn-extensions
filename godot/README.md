@@ -35,18 +35,19 @@ content. Saving always works, with or without the lock; the server refuses to pu
 Such a file is not locked, because the editor may still show the old version and would save it over the new one. The
 notification says what to do:
 
-- You did not change it: run `pyn update`, switch back to Godot, which loads the new version, then lock it.
+- You did not change it: run `pyn update`, switch back to Godot and let it reload the file, then lock it.
 - You changed it: save it, then run `pyn lock --keep-mine <file>` (your version goes on top of theirs) or
   `pyn lock --take-theirs <file>` (theirs, with yours kept as `<file>.mine`) in the project folder.
 
-If Godot asks whether to reload files that changed on disk, reload them.
+If Godot asks whether to reload files that changed on disk, reload them: with "Ignore external changes" the next save puts
+the old version over the new one.
 
 ## What is not covered
 
 - Files Godot writes by itself: `project.godot`, `.import`, `.csproj` and the files it rewrites when you rename or move a
   file. Keep those out of the exclusive paths.
 - Shaders and other text files, and edits made by a tool script outside the editor's undo history, are not noticed at the
-  first edit.
+  first edit. A resource that Godot saves together with a scene gets the notification at the first edit only.
 - The add-on ends the pyn CLI when the editor closes or the add-on is disabled. After a crash of the editor, or when
   `pyn/cli_path` is a script that starts the CLI as another process, `pyn locks --watch` stays idle until the next lock change
   in the repository and then ends.
