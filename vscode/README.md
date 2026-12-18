@@ -60,10 +60,15 @@ usual change colour, and its badge still shows the lock.
 
 ![Source Control with a change ready to commit, the Locks view and the branch's history](https://raw.githubusercontent.com/avalon-initiative/pyn-extensions/main/vscode/images/screenshots/source-control.png)
 
-- **Changes:** stage, unstage, discard, commit (Ctrl+Enter), amend, undo the last unpublished commit, push, publish a new branch, update and sync,
+- **Changes:** stage, unstage, discard, commit (Ctrl+Enter), amend, undo the last unpublished commit, push, publish a new branch, update, pull and sync,
   with change marks in the editor gutter.
 - **Outgoing changes:** files in commits that are not pushed yet, with Push or Publish Branch.
 - **Incoming changes:** files that are newer on the server, with a diff and an Update button.
+- **Pull and Sync:** Pull brings in what a teammate pushed and merges it with your commits. Sync pulls first when both sides
+  have commits, and pushes only when the merge has no conflicts. When it has, the files are in Merge Changes: resolve them,
+  commit (an empty message uses the one the CLI writes), then Sync again. A push the server refuses offers Pull and Push.
+  Abort Merge gives a pull up. Pull stops before it starts, and says why, when it would overwrite a local edit (saved or not),
+  when changes are staged, or on a detached HEAD. Pull needs a pyn CLI that has `pull` on a server workspace (0.3.3 and later do).
 - **Merge conflicts:** Accept Current or Accept Incoming, for one file or all of them. It asks first when you edited a file by
   hand since the merge, and always asks for all of them.
 - **Branches:** the current branch is in the status bar. Click it to switch or create one.

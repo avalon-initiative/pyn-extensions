@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+Ordinary teamwork on one branch no longer needs a terminal.
+
+New:
+
+- **Pull** in the Source Control menu and the command palette. It merges what a teammate pushed with your commits, and stops
+  first, saying why, when a local edit or an unsaved editor is in its way, when changes are staged, or on a detached HEAD.
+  It is hidden with no server and with a CLI that has no `pull`.
+- **Sync with commits on both sides** pulls, then pushes. A conflict stops it: the files are in Merge Changes, and the message
+  says to resolve them, commit, and Sync again. Nothing is pushed after a merge you have not seen conflict-free.
+- **A refused push** offers Pull and Push, or Pull alone, instead of only the CLI's hint.
+- **Committing a merge** with an empty message uses the one the CLI writes.
+- **Abort Merge** gives a pull in progress up, after asking, and refuses while a file the merge brought in cleanly has been edited,
+  staged again or has unsaved changes: it names the files, so no work is lost.
+
+Safer:
+
+- **Stage All** asks before it stages a file that still has conflict markers, as Stage does.
+- **Pull, Update and Sync** stop when a file here that pyn does not track is also on the server with other content (they skipped
+  it silently, and the next push replaced the teammate's file). The message names the files and says to rename, move or delete
+  the local one. Stage and Stage All ask before adding such a file.
+- **Commit** stops while files are in Merge Changes and names them, instead of saying there is nothing to commit. The messages
+  that tell what to do after a conflict now say to stage the resolved files.
+
 ## 0.2.0
 
 Branches, unpublished commits and repositories with no server now work the way you would expect, and several ways to lose an

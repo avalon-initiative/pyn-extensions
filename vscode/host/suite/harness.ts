@@ -48,12 +48,17 @@ export function pyn(user: 'alice' | 'bob', ...args: string[]): string {
 
 export function pynAt(cwd: string, config: string, ...args: string[]): string {
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PYN_')));
-  return execFileSync(env('PYN_BIN'), args, {
-    cwd,
-    env: { ...clean, PYN_CONFIG_DIR: config, HOME: config, NO_COLOR: '1' },
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  try {
+    return execFileSync(env('PYN_BIN'), args, {
+      cwd,
+      env: { ...clean, PYN_CONFIG_DIR: config, HOME: config, NO_COLOR: '1' },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (e) {
+    const stderr = (e as { stderr?: string }).stderr;
+    throw new Error(`pyn ${args.join(' ')}: ${stderr?.trim() || (e as Error).message}`);
+  }
 }
 
 export function pynJson<T>(user: 'alice' | 'bob', ...args: string[]): T {

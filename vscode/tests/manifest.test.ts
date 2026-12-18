@@ -24,7 +24,7 @@ test('the outgoing group offers Push and Publish Branch', () => {
   assert.deepEqual(commands.sort(), ['pyn.publishBranch', 'pyn.push']);
 });
 
-const NEEDS_SERVER = /^pyn\.(lock|unlock|renew|renewAll|queue|unqueue|showLockHolder|keepMine|takeTheirs|resolve|push|update|sync|publishBranch|openFileInWeb|openRepositoryInWeb)$/;
+const NEEDS_SERVER = /^pyn\.(lock|unlock|renew|renewAll|queue|unqueue|showLockHolder|keepMine|takeTheirs|resolve|push|update|pull|abortMerge|sync|publishBranch|openFileInWeb|openRepositoryInWeb)$/;
 
 test('every menu entry that needs a server is hidden without one', () => {
   const open = Object.entries(menus)
@@ -46,4 +46,10 @@ test('the Locks view and the Source Control welcome follow the server and the fo
   const welcome = manifest.viewsWelcome.find((w: { view: string }) => w.view === 'scm');
   assert.match(welcome.contents, /command:pyn\.init/);
   assert.match(welcome.when, /gitOpenRepositoryCount/);
+});
+
+test('Pull and Abort Merge are hidden where the CLI lacks them', () => {
+  const entries = Object.values(menus).flat().filter((i) => i.command === 'pyn.pull' || i.command === 'pyn.abortMerge');
+  assert.ok(entries.length >= 4);
+  for (const i of entries) assert.match(i.when ?? '', i.command === 'pyn.pull' ? /pyn\.pull/ : /pyn\.merging/, `${i.command}: ${i.when}`);
 });
