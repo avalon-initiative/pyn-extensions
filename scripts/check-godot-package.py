@@ -16,12 +16,6 @@ config/name="package check"
 enabled=PackedStringArray("res://addons/pyn/plugin.cfg")
 """
 BAD = re.compile(r"ERROR|WARNING|SCRIPT ERROR|Parse Error")
-# Godot 4.4 prints these on every editor start, even in an empty project without the add-on.
-GODOT_OWN = {
-    "ERROR: Do not use progress dialog (task) while flushing the message queue or using call_deferred()!",
-    'ERROR: Condition "!tasks.has(p_task)" is true.',
-    'ERROR: Condition "!tasks.has(p_task)" is true. Returning: canceled',
-}
 
 
 def main(godot, package):
@@ -53,7 +47,7 @@ def main(godot, package):
             if r.returncode != 0:
                 print("\n".join(log))
                 sys.exit(f"godot {' '.join(args)} exited {r.returncode}")
-    bad = [line for line in log if BAD.search(line) and line.strip() not in GODOT_OWN]
+    bad = [line for line in log if BAD.search(line)]
     if bad:
         print("\n".join(bad))
         sys.exit("godot printed errors or warnings with the package enabled")
