@@ -68,7 +68,8 @@ export class LocksView implements vscode.TreeDataProvider<Node>, vscode.Disposab
     const who =
       state.lock === 'other' ? state.owner : state.lock === 'mine' ? 'you' : state.needsLock ? 'needs a lock' : '';
     const resolve = state.needsResolve ? 'needs resolve' : '';
-    item.description = [dir === '.' ? '' : dir, who, resolve, waiting ? 'waiting' : ''].filter(Boolean).join(' · ');
+    const unpushed = state.unpushed ? 'committed, not pushed' : '';
+    item.description = [dir === '.' ? '' : dir, who, resolve, unpushed, waiting ? 'waiting' : ''].filter(Boolean).join(' · ');
     const meta = state.lock === 'mine' ? GROUPS.mine : state.lock === 'other' ? GROUPS.others : GROUPS.free;
     item.iconPath = new vscode.ThemeIcon(
       waiting ? 'bell' : meta.icon,
@@ -77,7 +78,9 @@ export class LocksView implements vscode.TreeDataProvider<Node>, vscode.Disposab
     item.tooltip = tooltip(state, waiting);
     item.contextValue =
       state.lock === 'mine'
-        ? 'lock-mine'
+        ? state.unpushed
+          ? 'lock-mine-unpushed'
+          : 'lock-mine'
         : state.lock === 'other'
           ? waiting
             ? 'lock-other-waiting'
@@ -103,6 +106,7 @@ function tooltip(state: PathState, waiting: boolean): vscode.MarkdownString {
   if (state.needsResolve) {
     md.appendMarkdown('\n\n$(warning) Edited on an older revision: keep mine or take theirs before committing.');
   }
+  if (state.unpushed) md.appendMarkdown('\n\n$(cloud-upload) Committed, not pushed: the lock is waiting on the push.');
   if (waiting) md.appendMarkdown("\n\n$(bell) You'll be told when it is free.");
   return md;
 }

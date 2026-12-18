@@ -24,6 +24,9 @@ export interface StatusDoc {
   files: StatusFile[];
   counts: Record<string, number>;
   unpublished_commits: number;
+  // The HEAD commit id; absent from CLIs older than 0.4.x.
+  head?: string;
+  detached?: boolean;
 }
 
 export interface FileEntry {
@@ -33,7 +36,7 @@ export interface FileEntry {
   lock: LockInfo | null;
 }
 
-export type ChangeKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflict';
+export type ChangeKind = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflict' | 'committed';
 
 export interface Change {
   path: string;
@@ -48,11 +51,13 @@ export interface Changes {
   working: Change[];
   merge: Change[];
   incoming: Change[];
+  // Files in unpublished local commits; the CLI does not say how they changed, so the kind is 'committed'.
+  outgoing: Change[];
 }
 
 // `files` is the server listing; an incoming change's `head` is the server's revision of the path.
 export function changesOf(status: StatusDoc, files: FileEntry[] = []): Changes {
-  const out: Changes = { staged: [], working: [], merge: [], incoming: [] };
+  const out: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
   const server = new Map(files.map((f) => [f.path, f]));
   for (const f of status.files) {
     const base = { path: f.path, mode: f.mode, revision: f.revision };
@@ -65,6 +70,7 @@ export function changesOf(status: StatusDoc, files: FileEntry[] = []): Changes {
       const kind: ChangeKind = f.revision === null ? 'added' : head === null ? 'deleted' : 'modified';
       out.incoming.push({ ...base, kind, head });
     }
+    if (f.states.includes('local_commit')) out.outgoing.push({ ...base, kind: 'committed' });
     if (f.staged !== '-') {
       out.staged.push({ ...base, kind: f.staged === 'added' ? 'added' : f.staged });
     }
@@ -95,6 +101,8 @@ export interface PathState {
   needsLock: boolean;
   // Edited on an older revision than the head its lock was taken at; commit and push refuse it until one side is kept.
   needsResolve: boolean;
+  // Changed in a local commit that is not pushed yet.
+  unpushed?: boolean;
 }
 
 // Server files merged with local status: status wins for paths it lists (new local files, workspace revisions).
@@ -107,6 +115,7 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string): M
     revision: number | null,
     needsLock: boolean,
     needsResolve: boolean,
+    unpushed = false,
   ) => {
     if (mode === '-') return;
     const state: LockState =
@@ -121,6 +130,7 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string): M
       revision,
       needsLock,
       needsResolve,
+      unpushed,
     });
   };
   for (const f of files) put(f.path, f.mode, f.lock, f.revision, false, false);
@@ -129,7 +139,7 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string): M
     const known = out.get(f.path);
     if (f.states.includes('deleted_locally') && !known) continue;
     const mode = f.mode === '-' ? (known?.mode ?? '-') : f.mode;
-    put(f.path, mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock, f.states.includes('needs_resolve'));
+    put(f.path, mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock, f.states.includes('needs_resolve'), f.states.includes('local_commit'));
   }
   return out;
 }

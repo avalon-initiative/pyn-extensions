@@ -169,6 +169,7 @@
       { "command": "pyn.commit", "title": "Commit", "category": "pyn", "icon": "$(check)" },
       { "command": "pyn.commitAmend", "title": "Commit (Amend)", "category": "pyn" },
       { "command": "pyn.push", "title": "Push", "category": "pyn", "icon": "$(cloud-upload)" },
+      { "command": "pyn.publishBranch", "title": "Publish Branch", "category": "pyn", "icon": "$(cloud-upload)" },
       { "command": "pyn.update", "title": "Update", "category": "pyn", "icon": "$(cloud-download)" },
       { "command": "pyn.sync", "title": "Sync", "category": "pyn", "icon": "$(sync)" },
       { "command": "pyn.stage", "title": "Stage Changes", "category": "pyn", "icon": "$(add)" },
@@ -213,6 +214,7 @@
     ],
     "menus": {
       "commandPalette": [
+        { "command": "pyn.publishBranch", "when": "pyn.publishable" },
         { "command": "pyn.stage", "when": "false" },
         { "command": "pyn.unstage", "when": "false" },
         { "command": "pyn.discard", "when": "false" },
@@ -250,12 +252,14 @@
       "scm/title": [
         { "command": "pyn.commit", "group": "navigation@1", "when": "scmProvider == pyn" },
         { "command": "pyn.refresh", "group": "navigation@2", "when": "scmProvider == pyn" },
+        { "command": "pyn.publishBranch", "group": "navigation@3", "when": "scmProvider == pyn && pyn.publishable" },
         { "command": "pyn.checkout", "group": "1_header@1", "when": "scmProvider == pyn && pyn.history" },
         { "submenu": "pyn.commitMenu", "group": "1_commit@1", "when": "scmProvider == pyn" },
         { "submenu": "pyn.branchMenu", "group": "1_commit@2", "when": "scmProvider == pyn && pyn.history" },
         { "command": "pyn.update", "group": "1_sync@1", "when": "scmProvider == pyn" },
         { "command": "pyn.push", "group": "1_sync@2", "when": "scmProvider == pyn" },
-        { "command": "pyn.sync", "group": "1_sync@3", "when": "scmProvider == pyn" },
+        { "command": "pyn.publishBranch", "group": "1_sync@3", "when": "scmProvider == pyn && pyn.publishable" },
+        { "command": "pyn.sync", "group": "1_sync@4", "when": "scmProvider == pyn" },
         { "command": "pyn.stageAll", "group": "2_changes@1", "when": "scmProvider == pyn" },
         { "command": "pyn.unstageAll", "group": "2_changes@2", "when": "scmProvider == pyn" },
         { "command": "pyn.openRepositoryInWeb", "group": "3_output@1", "when": "scmProvider == pyn" },
@@ -282,6 +286,8 @@
         { "command": "pyn.checkoutVersion", "group": "3_checkout@1", "when": "timelineItem == pyn:commit:readable" }
       ],
       "scm/resourceGroup/context": [
+        { "command": "pyn.publishBranch", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == outgoing && pyn.publishable" },
+        { "command": "pyn.push", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == outgoing && !pyn.publishable" },
         { "command": "pyn.stageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == changes" },
         { "command": "pyn.unstageAll", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == staged" },
         { "command": "pyn.update", "group": "inline", "when": "scmProvider == pyn && scmResourceGroup == incoming" },
@@ -309,14 +315,16 @@
       ],
       "view/item/context": [
         { "command": "pyn.lock", "group": "inline", "when": "view == pyn.locks && viewItem == lock-free" },
-        { "command": "pyn.renew", "group": "inline@1", "when": "view == pyn.locks && viewItem == lock-mine && pyn.renew" },
-        { "command": "pyn.unlock", "group": "inline@2", "when": "view == pyn.locks && viewItem == lock-mine" },
+        { "command": "pyn.push", "group": "inline@0", "when": "view == pyn.locks && viewItem == lock-mine-unpushed && !pyn.publishable" },
+        { "command": "pyn.publishBranch", "group": "inline@0", "when": "view == pyn.locks && viewItem == lock-mine-unpushed && pyn.publishable" },
+        { "command": "pyn.renew", "group": "inline@1", "when": "view == pyn.locks && viewItem =~ /^lock-mine/ && pyn.renew" },
+        { "command": "pyn.unlock", "group": "inline@2", "when": "view == pyn.locks && viewItem =~ /^lock-mine/" },
         { "command": "pyn.queue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other" },
         { "command": "pyn.unqueue", "group": "inline", "when": "view == pyn.locks && viewItem == lock-other-waiting" },
         { "command": "pyn.openFile", "group": "1_open@1", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
         { "command": "pyn.openFileInWeb", "group": "1_open@2", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
         { "command": "pyn.showLockHolder", "group": "2_lock@1", "when": "view == pyn.locks && viewItem =~ /^lock-/" },
-        { "command": "pyn.renew", "group": "2_lock@2", "when": "view == pyn.locks && viewItem == lock-mine && pyn.renew" },
+        { "command": "pyn.renew", "group": "2_lock@2", "when": "view == pyn.locks && viewItem =~ /^lock-mine/ && pyn.renew" },
         { "command": "pyn.viewCommit", "group": "1_open@1", "when": "view == pyn.history && viewItem == pyn:commit" },
         { "command": "pyn.copyCommitHash", "group": "2_copy@1", "when": "view == pyn.history && viewItem == pyn:commit" },
         { "command": "pyn.checkoutCommit", "group": "3_checkout@1", "when": "view == pyn.history && viewItem == pyn:commit" }

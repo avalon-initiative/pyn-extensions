@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A branch with no upstream shows Publish Branch in the status bar and the Source Control title, and publishes it with
+  `pyn push --set-upstream origin <branch>`. Push, Sync and commit with `pyn.pushAfterCommit` on such a branch ask once, then
+  do the same.
+- Files in commits that are not pushed yet stay visible in an Outgoing Changes group, with Push (or Publish Branch) as its
+  action. An exclusive file diffs against its published revision. In the Locks view a held lock on such a file says
+  "committed, not pushed" and has Push inline.
+- A detached HEAD shows its short hash in the status bar and the History view from the CLI's `head`, so it survives a reload
+  and a checkout made from the command line. A CLI without `head` keeps the old behaviour.
+
 ## 0.1.2
 
 Lock colours no longer look like edits or errors.

@@ -10,6 +10,8 @@ export interface Branch {
 
 export interface BranchDoc {
   current: string | null;
+  // The HEAD commit; null with the local store off, absent from older CLIs.
+  head?: string | null;
   branches: Branch[];
 }
 
@@ -24,6 +26,15 @@ export interface LogEntry {
   restored_from?: number | null;
   // Absent from older CLIs; null for an unpublished commit or a revision made before modes were recorded.
   mode?: 'shared' | 'exclusive' | null;
+}
+
+// The detached commit: the CLI's `head` when it names one, else the one this extension checked out (older CLIs).
+export function detachedCommit(
+  status: { branch?: string | null; detached?: boolean; head?: string },
+  remembered?: string,
+): string | undefined {
+  if (status.branch !== null && status.detached !== true) return undefined;
+  return status.head || remembered;
 }
 
 // Ten hex digits, as `pyn log` abbreviates.
@@ -136,6 +147,19 @@ export function revisionState(entry: LogEntry, numbered: boolean): string {
   return rev === undefined ? '' : `Revision ${rev}`;
 }
 
+// A branch with no upstream has no `ahead`; a detached HEAD or a CLI without `branch --json` never needs publishing.
+export function unpublishedBranch(doc: BranchDoc | undefined, current: string | null | undefined): string | undefined {
+  if (!doc || !current) return undefined;
+  // With the local store off no branch has `ahead` and `head` is null, so its absence says nothing.
+  if (!doc.head && !doc.branches.some((b) => b.ahead !== undefined)) return undefined;
+  const branch = doc.branches.find((b) => b.name === current);
+  return branch && branch.ahead === undefined ? current : undefined;
+}
+
+export function publishArgs(branch: string): string[] {
+  return ['push', '--set-upstream', 'origin', branch];
+}
+
 export function checkoutArgs(rel: string, commit: string): string[] {
   return ['checkout', '--yes', commit, '--', rel];
 }
@@ -152,5 +176,5 @@ export function getArgs(rel: string, ref: FileRef): string[] {
 // Changes when the branch, its head, or what is to publish or fetch does.
 export function historyKey(doc: BranchDoc | undefined, unpublished: number, behind: number): string {
   const head = doc?.branches.find((b) => b.name === doc.current)?.head ?? '';
-  return [doc?.current ?? '', head, unpublished, behind].join('|');
+  return [doc?.current ?? '', head, doc?.head ?? '', unpublished, behind].join('|');
 }

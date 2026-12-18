@@ -20,6 +20,7 @@ const CHANGE_COLOR: Record<ChangeKind, string> = {
   deleted: 'gitDecoration.deletedResourceForeground',
   untracked: 'gitDecoration.untrackedResourceForeground',
   conflict: 'gitDecoration.conflictingResourceForeground',
+  committed: 'gitDecoration.modifiedResourceForeground',
 };
 
 export function describe(state: PathState): string {

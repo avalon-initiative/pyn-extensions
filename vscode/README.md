@@ -53,8 +53,9 @@ usual change colour, and its badge still shows the lock.
 
 ![Source Control with a change ready to commit, the Locks view and the branch's history](https://raw.githubusercontent.com/avalon-initiative/pyn-extensions/main/vscode/images/screenshots/source-control.png)
 
-- **Changes:** stage, unstage, discard, commit (Ctrl+Enter), amend, undo the last unpublished commit, push, update and sync,
+- **Changes:** stage, unstage, discard, commit (Ctrl+Enter), amend, undo the last unpublished commit, push, publish a new branch, update and sync,
   with change marks in the editor gutter.
+- **Outgoing changes:** files in commits that are not pushed yet, with Push or Publish Branch.
 - **Incoming changes:** files that are newer on the server, with a diff and an Update button.
 - **Merge conflicts:** Accept Current or Accept Incoming, for one file or all of them.
 - **Branches:** the current branch is in the status bar. Click it to switch or create one.
