@@ -56,7 +56,8 @@ func _work(paths: Array, locking: bool) -> void:
 	if not _checked:
 		var check := client.check()
 		_checked = check.ok
-		if not check.ok:
+		# Without a user action the dock already shows why
+		if not check.ok and not paths.is_empty():
 			outcome.messages.append(check.message)
 	if _checked:
 		for path in paths:

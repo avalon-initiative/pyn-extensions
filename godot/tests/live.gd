@@ -62,6 +62,11 @@ func _run() -> void:
 	expect(state_of("res://art/enemy.png") == PynClient.State.TAKEN, "bob keeps his lock")
 	expect(messages.size() == 1 and messages[0].contains("locked by bob until"), "names the holder: %s" % [messages])
 
+	messages.clear()
+	menu.lock_files(["res://-dash.gd"])
+	await _idle()
+	expect(messages.size() == 1 and not messages[0].contains("not in a pyn workspace"), "a name starting with - is a path: %s" % [messages])
+
 	var choices := PynClient.menu_choices(PackedStringArray(["res://art/enemy.png", "res://README.md"]), menu.states)
 	expect(choices.lock.is_empty() and choices.unlock.is_empty() and choices.taken.size() == 1, "offers no lock or unlock on those")
 	done = true

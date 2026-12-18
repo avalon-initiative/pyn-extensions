@@ -38,16 +38,17 @@ func whoami() -> Dictionary:
 
 ## Paths are relative to the project folder, where the CLI runs.
 func lock(path: String) -> Dictionary:
-	return run(["lock", path])
+	return run(["lock"], path)
 
 
 func unlock(path: String) -> Dictionary:
-	return run(["unlock", path])
+	return run(["unlock"], path)
 
 
-func run(args: Array) -> Dictionary:
+func run(args: Array, path := "") -> Dictionary:
 	var output: Array = []
-	var exit_code := OS.execute(cli, args + ["--json"], output)
+	# After "--" a file name that starts with "-" is not read as an option
+	var exit_code := OS.execute(cli, args + ["--json"] + ([] if path.is_empty() else ["--", path]), output)
 	return parse(exit_code, "" if output.is_empty() else output[0])
 
 
@@ -116,7 +117,9 @@ static func classify(entry: Dictionary, user: String) -> Dictionary:
 	# A public repository shows no owner to someone without a role
 	info.owner = lock.get("owner", "")
 	info.expires_at = lock.get("expires_at", "")
-	info.state = State.YOURS if info.owner == user and not user.is_empty() else State.TAKEN
+	# An agent's lock carries the account's name too; `yours` tells them apart where the CLI sends it
+	var yours: bool = lock.get("yours", info.owner == user and not user.is_empty())
+	info.state = State.YOURS if yours else State.TAKEN
 	return info
 
 
