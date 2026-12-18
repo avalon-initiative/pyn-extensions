@@ -21,8 +21,8 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - godot: 4.4-stable
-            sha512: 3d56a7698bdf7027e41e5e0a930b6b93f89a204eb95b9cd0b8ae25180231994029e211984863a5ebb59759b3e602ae1d042e745ab1b7cbbfeda62652c3936f60
+          - godot: 4.6-stable
+            sha512: 0c1bc5e8dca8f892a9a5fd0628b742f399fbd520e5f0051ecac021c0aa4ea5a8f0d237c8ed6b767b2afda7f7a4b32001118f1b04a82e335a5e35b947a1217940
           - godot: 4.8-stable
             sha512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
     steps:
@@ -46,7 +46,7 @@ jobs:
       - name: Download Godot ${{ matrix.godot }}
         run: |
           zip="Godot_v${{ matrix.godot }}_linux.x86_64.zip"
-          curl -fsSL -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}/$zip"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/${{ matrix.godot }}/$zip"
           echo "${{ matrix.sha512 }}  $RUNNER_TEMP/$zip" | sha512sum -c
           unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
           echo "GODOT=$RUNNER_TEMP/${zip%.zip}" >> "$GITHUB_ENV"
@@ -55,11 +55,11 @@ jobs:
         run: make check-godot-package
 
       - name: Checksum
-        if: matrix.godot == '4.4-stable'
+        if: matrix.godot == '4.6-stable'
         run: cd dist && sha256sum pyn-godot-*.zip > SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v7
-        if: matrix.godot == '4.4-stable'
+        if: matrix.godot == '4.6-stable'
         with:
           name: godot-package
           path: |

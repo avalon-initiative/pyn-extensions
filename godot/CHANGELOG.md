@@ -2,15 +2,13 @@
 
 ## 0.1.0
 
-First release. PYN for Godot shows who holds which exclusive file and lets you lock and unlock from inside the editor,
-so art, scenes and audio that cannot be merged stay with one person at a time.
+First release. PYN for Godot shows who holds which exclusive file and warns you before you work on one you do not hold, so
+art, scenes and audio that cannot be merged stay with one person at a time.
 
-- A **Locks** dock lists every lock on the repository: who holds it, which file, and when the lease ends.
-- **pyn: Lock** and **pyn: Unlock** in the FileSystem dock's right-click menu, for one file or a selection. A file someone
-  else holds shows who and until when; shared files get no entry.
-- The lock state updates live, so the dock and menu follow a lock taken or released elsewhere without pressing Refresh.
-- The first edit of an exclusive file you do not hold asks you to lock it. A save without the lock is held back and a
-  safety copy of your work is kept.
-- The add-on runs the PYN CLI (the `pyn/cli_path` editor setting, or `pyn` on the `PATH`) and loads
-  without errors or warnings when it is missing.
-- Needs Godot 4.4 or later. Tested on 4.4 and 4.8.
+- A **Locks** dock lists every lock in the repository, who holds it and when it ends, and updates live.
+- A bar in the 2D and 3D editor says when the open scene is exclusive and not yours, with a **Lock** button when nobody holds it.
+- Notifications at the first edit and at the save of an exclusive scene, resource or script you do not hold.
+- **pyn: Lock** and **pyn: Unlock** in the FileSystem dock's right-click menu, for one file or a selection.
+- A file the server has a newer version of is not locked; the message says how to update it first.
+- The add-on never saves, reloads or closes anything in the editor, and locking never changes a file's content.
+- Needs Godot 4.6 or later and the pyn CLI 0.4.3 or later. Tested on Godot 4.6 and 4.8.
