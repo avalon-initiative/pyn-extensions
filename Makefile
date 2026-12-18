@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help check check-vscode check-schemas dev dev-down godot check-godot check-godot-live package-godot check-godot-package
+.PHONY: help check check-vscode check-schemas dev dev-down godot check-godot check-godot-live package-godot check-godot-package check-vscode-live
 
 PYTHON ?= python3
 GODOT ?= godot
@@ -45,3 +45,6 @@ package-godot: ## Godot add-on: build dist/pyn-godot-<version>.zip
 
 check-godot-package: package-godot ## Godot add-on: the zip loads in an empty project with no errors (GODOT=path/to/godot)
 	python3 -I scripts/check-godot-package.py $(GODOT) dist/pyn-godot-$$(sed -n 's/^version="\(.*\)"/\1/p' godot/addons/pyn/plugin.cfg).zip
+
+check-vscode-live: ## VS Code extension in a real VS Code against the dev server (VSCODE_VERSION, XVFB="xvfb-run -a")
+	cd vscode && npm ci --no-audit --no-fund && npm run bundle && npx tsc -p . && $(XVFB) node out/host/run.js

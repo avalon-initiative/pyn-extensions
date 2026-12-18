@@ -11,7 +11,7 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -37,7 +37,7 @@ jobs:
           files=$(git diff --name-only "$base" HEAD)
           echo "dev=$(echo "$files" | grep -qE '^(shared/|scripts/|Makefile|\.github/workflows/ci\.yml)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "godot=$(echo "$files" | grep -qE '^(godot|shared|scripts)/|^Makefile|^\.github/workflows/ci\.yml' && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "vscode=$(echo "$files" | grep -qE '^(vscode|shared)/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "vscode=$(echo "$files" | grep -qE '^(vscode|shared|scripts)/|^Makefile|^\.github/workflows/ci\.yml' && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Dev server and schemas
         if: steps.changed.outputs.dev == 'true' || github.event_name == 'workflow_dispatch'
@@ -71,3 +71,29 @@ jobs:
       - name: VS Code extension
         if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
         run: make check-vscode
+
+      # The oldest VS Code the extension supports and the current stable one, against the dev server
+      - name: VS Code versions
+        id: vscode-versions
+        if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          stable=$(curl -fsSL https://update.code.visualstudio.com/api/releases/stable | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])')
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+
+      - name: Cache VS Code downloads
+        if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache@v6
+        with:
+          path: vscode/.vscode-test
+          key: vscode-test-1.90.0-${{ steps.vscode-versions.outputs.stable }}
+
+      - name: VS Code extension in VS Code 1.90 and stable
+        if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgbm1 libasound2t64 libnss3 libgtk-3-0t64
+          make dev
+          for version in 1.90.0 "${{ steps.vscode-versions.outputs.stable }}"; do
+            make check-vscode-live VSCODE_VERSION="$version" XVFB="xvfb-run -a"
+          done
+          make dev-down

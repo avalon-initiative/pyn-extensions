@@ -65,7 +65,9 @@ export function changesOf(status: StatusDoc, files: FileEntry[] = [], serverless
       out.merge.push({ ...base, kind: 'conflict' });
       continue;
     }
-    if (!serverless && f.states.includes('behind')) {
+    // A file only the server has is `new` with no revision here, and nothing staged for it.
+    const onServer = !serverless && f.states.includes('new') && f.staged === '-' && f.revision === null && server.has(f.path);
+    if (!serverless && (f.states.includes('behind') || onServer)) {
       const head = server.get(f.path)?.revision ?? null;
       const kind: ChangeKind = f.revision === null ? 'added' : head === null ? 'deleted' : 'modified';
       out.incoming.push({ ...base, kind, head });
@@ -74,7 +76,7 @@ export function changesOf(status: StatusDoc, files: FileEntry[] = [], serverless
     if (f.staged !== '-') {
       out.staged.push({ ...base, kind: f.staged === 'added' ? 'added' : f.staged });
     }
-    const kind = workingKind(f.states);
+    const kind = onServer ? undefined : workingKind(f.states);
     if (kind) out.working.push({ ...base, kind });
   }
   return out;

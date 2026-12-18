@@ -124,7 +124,7 @@ export class Repository implements vscode.Disposable {
   readonly waiting = new Set<string>();
   private watcher?: ChildProcess;
   private refreshing?: Promise<void>;
-  private again = false;
+  private next?: Promise<void>;
   private timer?: NodeJS.Timeout;
   private pending?: NodeJS.Timeout;
   private disposed = false;
@@ -176,6 +176,16 @@ export class Repository implements vscode.Disposable {
     if (this.timer) clearInterval(this.timer);
     const seconds = vscode.workspace.getConfiguration('pyn').get<number>('refreshInterval', 60);
     this.timer = seconds > 0 ? setInterval(() => this.scheduleRefresh(0), seconds * 1000) : undefined;
+  }
+
+  groups(): Record<'merge' | 'staged' | 'changes' | 'incoming' | 'outgoing', readonly vscode.SourceControlResourceState[]> {
+    return {
+      merge: this.mergeGroup.resourceStates,
+      staged: this.stagedGroup.resourceStates,
+      changes: this.workingGroup.resourceStates,
+      incoming: this.incomingGroup.resourceStates,
+      outgoing: this.outgoingGroup.resourceStates,
+    };
   }
 
   uriOf(rel: string): vscode.Uri {
@@ -330,23 +340,26 @@ export class Repository implements vscode.Disposable {
     if (this.pending) clearTimeout(this.pending);
     this.pending = setTimeout(() => {
       this.pending = undefined;
-      // The CLI's error is in the output channel.
-      void this.refresh().catch(() => undefined);
+      void this.refresh().catch((e) => this.cli.report(e));
     }, delay);
   }
 
+  // A refresh that is running may have read the state before the caller's change, so a later caller gets the next one.
   refresh(): Promise<void> {
-    if (this.refreshing) {
-      this.again = true;
-      return this.refreshing;
-    }
+    if (this.next) return this.next;
+    if (!this.refreshing) return this.run();
+    this.next = this.refreshing
+      .catch(() => undefined)
+      .then(() => {
+        this.next = undefined;
+        return this.run();
+      });
+    return this.next;
+  }
+
+  private run(): Promise<void> {
     this.refreshing = this.doRefresh().finally(() => {
       this.refreshing = undefined;
-      if (this.again) {
-        this.again = false;
-        // The CLI's error is in the output channel.
-      void this.refresh().catch(() => undefined);
-      }
     });
     return this.refreshing;
   }

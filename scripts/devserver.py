@@ -272,7 +272,7 @@ def main():
     start = commands.add_parser("up", help="start a fresh server and seed it")
     start.add_argument("--docker", action="store_true", help="run the server from the release image")
     commands.add_parser("down", help="stop the server and delete its workspace and sign-ins")
-    commands.add_parser("env", help="print the variables that make a tool act as alice")
+    commands.add_parser("env", help="print the CLI path and the sign-in folders of alice (PYN_CONFIG_DIR) and bob")
     commands.add_parser("godot", help="open the sample project in Godot as alice; options replace --editor")
     run = commands.add_parser("run", help="run pyn as a user, in the sample workspace")
     run.add_argument("user", choices=["alice", "bob"])
@@ -289,7 +289,7 @@ def main():
         stop()
         clean()
     elif args.command == "env":
-        print(f"PYN_BIN={binary('cli')}\nPYN_CONFIG_DIR={DEV / 'users' / 'alice'}")
+        print(f"PYN_BIN={binary('cli')}\nPYN_CONFIG_DIR={DEV / 'users' / 'alice'}\nPYN_BOB_CONFIG_DIR={DEV / 'users' / 'bob'}")
     else:
         refuse_git_checkout()
         work = workspace(args.user)

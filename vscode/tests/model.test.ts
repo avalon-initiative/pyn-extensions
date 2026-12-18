@@ -299,3 +299,13 @@ test('only the newest run of a generation stays current', () => {
 test('only a held lock has a colour', () => {
   assert.deepEqual((['shared', 'free', 'mine', 'other'] as const).filter(isHeld), ['mine', 'other']);
 });
+
+test('a file only the server has is incoming, not an added file in Changes', () => {
+  const doc = status([
+    { path: 'from-bob.txt', revision: null, states: ['new'] },
+    { path: 'mine.txt', revision: null, staged: 'added', states: ['new'] },
+  ]);
+  const c = changesOf(doc, [{ path: 'from-bob.txt', mode: 'shared', revision: 4, lock: null }]);
+  assert.deepEqual(c.incoming.map((x) => [x.path, x.kind, x.head]), [['from-bob.txt', 'added', 4]]);
+  assert.deepEqual(c.working.map((x) => x.path), ['mine.txt']);
+});
