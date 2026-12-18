@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { ChildProcess } from 'node:child_process';
 import * as vscode from 'vscode';
@@ -18,7 +21,8 @@ import {
   hasOwnCommits,
   isNoServer,
   isTimeout,
-  timeoutText,
+  editedSinceMerge,
+  hasConflictMarkers,
   recheckDue,
   serverlessCliText,
   StatusBarPart,
@@ -99,6 +103,16 @@ export class Repository implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
   private readonly historyChanged = new vscode.EventEmitter<void>();
   readonly onDidChangeHistory = this.historyChanged.event;
+  private readonly startedEvent = new vscode.EventEmitter<void>();
+  // Fires once the repository has read its state for the first time, which a server that is out of reach delays.
+  readonly onDidStart = this.startedEvent.event;
+  private readonly failedEvent = new vscode.EventEmitter<unknown>();
+  // Fires once per outage, not on every refresh that fails again.
+  readonly onDidFail = this.failedEvent.event;
+  started = false;
+  private shown = false;
+  // Content of each file in Merge Changes as first seen, to tell whether it was edited since.
+  private readonly merged = new Map<string, string>();
 
   me = '';
   repoName = '';
@@ -163,6 +177,8 @@ export class Repository implements vscode.Disposable {
       this.outgoingGroup,
       this.changed,
       this.historyChanged,
+      this.startedEvent,
+      this.failedEvent,
     );
 
     const fsWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**'));
@@ -246,12 +262,19 @@ export class Repository implements vscode.Disposable {
     return this.local && head ? refUri(this.root, change.path, { commit: head }) : undefined;
   }
 
-  async start(): Promise<void> {
+  // Resolves with why it could not start when only the server is to blame: the repository stays, and retries on refresh.
+  async start(): Promise<unknown> {
     try {
-      await this.identify();
+      await this.refresh();
+      return undefined;
     } catch (e) {
-      throw await this.explain(e);
+      if (e instanceof PynError && (e.code === 'not_found' || e.code === 'cli_too_old')) throw e;
+      return e;
     }
+  }
+
+  private async boot(): Promise<void> {
+    await this.identify();
     [this.history, this.renew, this.resolve, this.local, this.amend] = await Promise.all([
       this.supportsHistory(),
       this.supportsFlag('lock', '--renew'),
@@ -259,14 +282,24 @@ export class Repository implements vscode.Disposable {
       this.supportsFlag('get', '--commit', 'HEAD'),
       this.supportsAmend(),
     ]);
-    await this.refresh();
+    await this.readState();
     if (!this.serverless) this.watchLocks();
+    this.started = true;
+    this.startedEvent.fire();
+  }
+
+  // Tells the window about a failure, once per outage.
+  fail(e: unknown): void {
+    if (this.disposed) return;
+    if (isTimeout(e) ? !this.cli.announce(this.root) : this.shown) return;
+    this.shown = true;
+    this.failedEvent.fire(e);
   }
 
   // `config get repo` fails (exit 128) while the workspace names no repository on a server.
   private async names(): Promise<boolean> {
     try {
-      return (await this.cli.run(this.root, ['config', 'get', 'repo'], undefined, { timed: true })).code === 0;
+      return (await this.cli.run(this.root, ['config', 'get', 'repo'])).code === 0;
     } catch {
       return true;
     }
@@ -274,10 +307,6 @@ export class Repository implements vscode.Disposable {
 
   // A CLI without serverless support answers `error`, not `no_server`, in a workspace that names no repository.
   private async explain(e: unknown): Promise<unknown> {
-    if (isTimeout(e)) {
-      const server = await this.server().catch(() => '');
-      return new PynError(timeoutText(this.serverless ? '' : server), 'timeout');
-    }
     if (e instanceof PynError && e.code === 'error' && !(await this.names()) && !(await this.cli.serverlessCapable())) {
       return new PynError(serverlessCliText, 'cli_too_old', undefined, 128);
     }
@@ -298,6 +327,7 @@ export class Repository implements vscode.Disposable {
       this.repoName = '';
       this.serverless = true;
     }
+    this.cli.serverless(this.root, this.serverless);
   }
 
   // Picks up a server, and then the sign-in, set up from the command line.
@@ -324,7 +354,7 @@ export class Repository implements vscode.Disposable {
   // A flag the CLI lacks is a usage error (exit 129); `--help` after it keeps the probe free of side effects.
   async supportsFlag(...args: string[]): Promise<boolean> {
     try {
-      const r = await this.cli.run(this.root, [...args, '--help'], undefined, { timed: true });
+      const r = await this.cli.run(this.root, [...args, '--help']);
       return r.code !== 129;
     } catch {
       return false;
@@ -377,7 +407,10 @@ export class Repository implements vscode.Disposable {
     if (this.pending) clearTimeout(this.pending);
     this.pending = setTimeout(() => {
       this.pending = undefined;
-      void this.refresh().catch((e) => this.cli.report(e));
+      void this.refresh().catch((e) => {
+        this.cli.report(e);
+        this.fail(e);
+      });
     }, delay);
   }
 
@@ -403,10 +436,28 @@ export class Repository implements vscode.Disposable {
 
   private async doRefresh(): Promise<void> {
     try {
-      await this.readState();
+      if (this.started) await this.readState();
+      else await this.boot();
+      this.shown = false;
     } catch (e) {
-      throw await this.explain(e);
+      const why = await this.explain(e);
+      if (!this.started) this.showProblem(why);
+      throw why;
     }
+  }
+
+  // A repository that cannot start stays in Source Control with a way to try again.
+  private showProblem(e: unknown): void {
+    const text = e instanceof Error ? e.message : String(e);
+    this.scm.statusBarCommands = [
+      { command: 'pyn.refresh', title: '$(warning) pyn: not connected', tooltip: `${text} Click to try again.`, arguments: [this] },
+    ];
+  }
+
+  // The branch checked out right now: `status` names the one from before it read every file, which can take long.
+  async liveBranch(): Promise<string | null | undefined> {
+    if (!this.history) return this.status.branch;
+    return this.cli.query<BranchDoc>(this.root, ['branch']).then((d) => d.current, () => this.status.branch);
   }
 
   private async readState(): Promise<void> {
@@ -432,6 +483,7 @@ export class Repository implements vscode.Disposable {
     this.workingGroup.resourceStates = toRes(this.changes.working, false);
     this.incomingGroup.resourceStates = this.changes.incoming.map((c) => new Resource(this, c, false, true));
     this.outgoingGroup.resourceStates = this.changes.outgoing.map((c) => new Resource(this, c, false, false, true));
+    await this.noteMerge();
     this.scm.count = this.changes.merge.length + this.changes.staged.length + this.changes.working.length;
     this.updateStatusBar();
     this.changed.fire();
@@ -440,6 +492,26 @@ export class Repository implements vscode.Disposable {
       this.historyKey = key;
       this.historyChanged.fire();
     }
+  }
+
+  private async noteMerge(): Promise<void> {
+    const now = new Set(this.changes.merge.map((c) => c.path));
+    for (const rel of [...this.merged.keys()]) if (!now.has(rel)) this.merged.delete(rel);
+    for (const rel of now) {
+      if (this.merged.has(rel)) continue;
+      const hash = await hashOf(path.join(this.root, rel));
+      if (hash !== undefined) this.merged.set(rel, hash);
+    }
+  }
+
+  // Whether a file in Merge Changes was edited since the merge made it, or no longer has its conflict markers.
+  async editedSinceMerge(rel: string): Promise<boolean> {
+    const file = path.join(this.root, rel);
+    const hash = await hashOf(file);
+    if (hash === undefined) return false;
+    const size = (await stat(file)).size;
+    const text = size > 20_000_000 ? '<<<<<<< \n=======\n>>>>>>> ' : await readFile(file, 'utf8');
+    return editedSinceMerge(hash, this.merged.get(rel), text.includes('\0') || hasConflictMarkers(text));
   }
 
   private updateStatusBar(): void {
@@ -497,27 +569,27 @@ export class Repository implements vscode.Disposable {
   }
 
   async lock(rel: string): Promise<LockDoc> {
-    const doc = await this.cli.json<LockDoc>(this.root, ['lock', '--', rel]);
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', '--', rel], 'lock');
     this.waiting.delete(rel);
     await this.refresh();
     return doc;
   }
 
   async keep(rel: string, side: 'mine' | 'theirs'): Promise<LockDoc> {
-    const doc = await this.cli.json<LockDoc>(this.root, ['lock', side === 'mine' ? '--keep-mine' : '--take-theirs', '--', rel]);
+    const doc = await this.cli.json<LockDoc>(this.root, ['lock', side === 'mine' ? '--keep-mine' : '--take-theirs', '--', rel], 'write');
     await this.refresh();
     return doc;
   }
 
   // No paths renews every lock the user holds in the repository.
   async renewLocks(paths: string[] = []): Promise<RenewDoc> {
-    const doc = await this.cli.json<RenewDoc>(this.root, ['lock', '--renew', '--', ...paths]);
+    const doc = await this.cli.json<RenewDoc>(this.root, ['lock', '--renew', '--', ...paths], 'write');
     await this.refresh();
     return { renewed: doc.renewed ?? [], at_limit: doc.at_limit ?? [] };
   }
 
   async log(rel?: string): Promise<LogEntry[]> {
-    const doc = await this.cli.json<{ entries: LogEntry[] }>(this.root, ['log', ...(rel === undefined ? [] : ['--', rel])]);
+    const doc = await this.cli.json<{ entries: LogEntry[] }>(this.root, ['log', ...(rel === undefined ? [] : ['--', rel])], 'read');
     return doc.entries;
   }
 
@@ -549,7 +621,7 @@ export class Repository implements vscode.Disposable {
   }
 
   async unlock(rel: string): Promise<void> {
-    await this.cli.json(this.root, ['unlock', '--', rel]);
+    await this.cli.json(this.root, ['unlock', '--', rel], 'write');
     await this.refresh();
   }
 
@@ -562,3 +634,14 @@ export class Repository implements vscode.Disposable {
   }
 }
 
+async function hashOf(file: string): Promise<string | undefined> {
+  // Never through a link, which may lead anywhere.
+  if (!(await lstat(file).catch(() => undefined))?.isFile()) return undefined;
+  return new Promise((resolve) => {
+    const h = createHash('sha1');
+    createReadStream(file)
+      .on('data', (d) => h.update(d))
+      .on('error', () => resolve(undefined))
+      .on('end', () => resolve(h.digest('hex')));
+  });
+}

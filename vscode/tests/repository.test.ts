@@ -85,7 +85,7 @@ async function fixture(t: TestContext, status = BEFORE_FIRST_COMMIT.status) {
       "if (args[0] !== '--json') process.exit(0);",
       "const cmd = args[1];",
       "if (cmd === 'locks') { setTimeout(() => {}, 60000); return; }",
-      `if (cmd === 'whoami') { if (solo) { out(${JSON.stringify(NO_SERVER)}); process.exit(128); } if (mode === 'signed-out') { out({ error: { code: 'error', message: 'not signed in' }, version: 1 }); process.exit(128); } out({ user: 'alice', repo: 'o/r', version: 1 }); }`,
+      `if (cmd === 'whoami') { if (solo) { out(${JSON.stringify(NO_SERVER)}); process.exit(128); } if (mode === 'down') { out({ error: { code: 'error', message: 'cannot connect to the pyn server at http://127.0.0.1:1' }, version: 1 }); process.exit(128); } if (mode === 'signed-out') { out({ error: { code: 'error', message: 'not signed in' }, version: 1 }); process.exit(128); } out({ user: 'alice', repo: 'o/r', version: 1 }); }`,
       "else if (cmd === 'files' && !solo) out({ files: [{ path: 'a.png', mode: 'exclusive', revision: 3, lock: null }], version: 1 });",
       "else out(docs[cmd]);",
     ].join('\n'),
@@ -97,6 +97,7 @@ async function fixture(t: TestContext, status = BEFORE_FIRST_COMMIT.status) {
     repo,
     connect: () => writeFile(mode, 'server'),
     connectSignedOut: () => writeFile(mode, 'signed-out'),
+    disconnect: () => writeFile(mode, 'down'),
     calls: async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean),
   };
 }
@@ -179,4 +180,39 @@ test('a refresh asked for during another one reads the state again before it res
   await Promise.all([repo.refresh(), repo.refresh()]);
   assert.equal(await reads(), before + 2);
   await first;
+});
+
+test('a repository whose server cannot be reached stays, says so once, and starts by itself when the server is back', executableOnly, async (t) => {
+  const { repo, connect, disconnect } = await fixture(t);
+  await disconnect();
+  const failures: unknown[] = [];
+  let starts = 0;
+  repo.onDidFail((e) => failures.push(e));
+  repo.onDidStart(() => starts++);
+  const why = await repo.start();
+  assert.match(String(why), /cannot connect/);
+  repo.fail(why);
+  assert.equal(repo.started, false);
+  assert.deepEqual((repo.scm.statusBarCommands ?? []).map((c) => c.command), ['pyn.refresh'], 'Source Control offers a retry');
+  for (let i = 0; i < 3; i++) {
+    await repo.refresh().catch((e) => repo.fail(e));
+  }
+  assert.equal(failures.length, 1, 'the message is not repeated');
+  await connect();
+  (repo as unknown as { checkedAt: number }).checkedAt = 0;
+  await repo.refresh();
+  assert.equal(repo.started, true);
+  assert.equal(starts, 1);
+  assert.equal(repo.stateOf('a.png')?.lock, 'free');
+});
+
+test('a repository that is signed out is not dropped either', executableOnly, async (t) => {
+  const { repo, connect, connectSignedOut } = await fixture(t);
+  await connectSignedOut();
+  assert.ok(await repo.start(), 'start reports why');
+  assert.equal(repo.started, false);
+  await connect();
+  await repo.refresh();
+  assert.equal(repo.started, true);
+  assert.equal(repo.me, 'alice');
 });

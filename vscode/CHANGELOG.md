@@ -12,6 +12,10 @@ Your work is safer:
   overwritten without a question.
 - Commit sees files you staged in a terminal. Before, it could offer, or with `pyn.smartCommit` make, a commit of everything.
 - Push and Sync no longer act on an earlier state when you run them during a refresh.
+- Publish Branch, Push, Sync, Commit and Check Out act on the branch you saw when you clicked. If a terminal switched to
+  another one meanwhile, you are asked first.
+- Accept Current and Accept Incoming ask before they replace a file you merged by hand. Accept All always asks.
+- Unsaved notebooks count as edits, as unsaved editors do.
 
 New:
 
@@ -27,7 +31,13 @@ New:
 Fixed:
 
 - Files that a teammate pushed show under Incoming Changes, not as your own added files.
-- A server that stops answering is reported after 30 seconds. Before, commands waited with no message.
+- A server that stops answering is reported, and nothing hangs without a word. Work on very large files takes the time it
+  needs.
+- PYN stays in Source Control when the server cannot be reached or you are signed out, and comes back by itself, with no
+  reload.
+- Staging or unstaging `tex[1].txt` no longer also stages `tex1.txt`: file names are never read as patterns.
+- With several files selected, the buttons and menu entries act on all of them, each in its own repository.
+- Sync on a new branch with no commit says there is nothing to publish.
 - Commit messages and file names that start with `-` work.
 - Names and messages from a repository are shown as plain text in hovers.
 - Stage All and Unstage All stay in their own repository when several are open.

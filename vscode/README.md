@@ -64,7 +64,8 @@ usual change colour, and its badge still shows the lock.
   with change marks in the editor gutter.
 - **Outgoing changes:** files in commits that are not pushed yet, with Push or Publish Branch.
 - **Incoming changes:** files that are newer on the server, with a diff and an Update button.
-- **Merge conflicts:** Accept Current or Accept Incoming, for one file or all of them.
+- **Merge conflicts:** Accept Current or Accept Incoming, for one file or all of them. It asks first when you edited a file by
+  hand since the merge, and always asks for all of them.
 - **Branches:** the current branch is in the status bar. Click it to switch or create one.
 - **Timeline:** each revision of the open file. Diff it, open it, or check it out. Needs VS Code 1.145 or later.
 - **History:** the branch's newest 50 commits. Click one for its message and diff.
@@ -106,6 +107,10 @@ Themes and `workbench.colorCustomizations` can change the colours: `pyn.sharedFo
   open it again.
 - **PYN is not in Source Control:** the open folder must be a PYN workspace, which has a `.pyn` folder. Check that
   `pyn whoami` works there in a terminal.
+- **"The pyn server is not answering":** a command waits as long as the server is working, and only gives up on a lock or a
+  read when the server does not answer at all. Pushing, updating and the like are never stopped: you are told once, and they
+  go on waiting. A repository whose server cannot be reached stays in Source Control and tries again on its own and when you
+  choose Refresh.
 - **Something else:** run **pyn: Show Output** from the command palette to see every CLI call the extension made, and include
   it when you report a problem.
 
