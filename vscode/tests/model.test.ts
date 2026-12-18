@@ -57,6 +57,27 @@ test('changes split into staged, working and merge groups', () => {
   assert.deepEqual(c.incoming.map((x) => x.path), ['behind.txt']);
 });
 
+test('files in unpublished commits are outgoing, whether or not the working tree changed them', () => {
+  const c = changesOf(
+    status([
+      { path: 'Content/m.umap', mode: 'exclusive', revision: 3, states: ['local_commit'] },
+      { path: 'a.txt', mode: 'shared', states: ['local_commit', 'modified'] },
+      { path: 'b.txt', mode: 'shared', states: [] },
+    ]),
+  );
+  assert.deepEqual(c.outgoing.map((x) => [x.path, x.kind, x.revision]), [['Content/m.umap', 'committed', 3], ['a.txt', 'committed', 1]]);
+  assert.deepEqual(c.working.map((x) => x.path), ['a.txt']);
+});
+
+test('a lock on a file in an unpushed commit says so', () => {
+  const s = pathStates(
+    [{ path: 'Content/m.umap', mode: 'exclusive', revision: 3, lock: { owner: 'me', mine: true } }],
+    status([{ path: 'Content/m.umap', mode: 'exclusive', revision: 3, lock: { owner: 'me', mine: true }, states: ['local_commit'] }]),
+    'me',
+  );
+  assert.equal(s.get('Content/m.umap')?.unpushed, true);
+});
+
 test('incoming changes carry the server revision', () => {
   const c = changesOf(
     status([

@@ -8,18 +8,21 @@ import {
   branchTitle,
   checkoutArgs,
   detachArgs,
+  detachedCommit,
   fileRevisions,
   getArgs,
   historyKey,
   numberedPath,
+  publishArgs,
   refLabel,
   relativeTime,
   revisionState,
   shortId,
+  unpublishedBranch,
 } from '../src/history';
 import { Changes } from '../src/model';
 
-const none: Changes = { staged: [], working: [], merge: [], incoming: [] };
+const none: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
 const change = { path: 'a', kind: 'modified' as const, mode: 'shared' as const, revision: 1 };
 
 test('branch title marks working, staged and merge changes', () => {
@@ -173,5 +176,35 @@ test('history key follows branch, head, unpublished and behind', () => {
   assert.notEqual(k, historyKey(doc, 1, 0));
   assert.notEqual(k, historyKey(doc, 0, 1));
   assert.notEqual(k, historyKey({ ...doc, current: 'topic' }, 0, 0));
+  const at = (head: string) => historyKey({ ...doc, current: null, head }, 0, 0);
+  assert.notEqual(at('h1'), at('h2'));
   assert.equal(shortId('18bbca9cd679b53d'), '18bbca9cd6');
+});
+
+test('a branch without ahead has no upstream and is published with --set-upstream', () => {
+  const doc = {
+    current: 'topic',
+    branches: [
+      { name: 'main', head: 'h1', ahead: 0 },
+      { name: 'topic', head: 'h2' },
+    ],
+  };
+  assert.equal(unpublishedBranch(doc, 'topic'), 'topic');
+  assert.equal(unpublishedBranch(doc, 'main'), undefined);
+  assert.equal(unpublishedBranch(doc, null), undefined);
+  assert.equal(unpublishedBranch(doc, 'gone'), undefined);
+  assert.equal(unpublishedBranch(undefined, 'topic'), undefined);
+  const storeOff = { current: 'topic', head: null, branches: [{ name: 'main', head: 'h1' }, { name: 'topic', head: 'h2' }] };
+  assert.equal(unpublishedBranch(storeOff, 'topic'), undefined);
+  assert.deepEqual(publishArgs('topic'), ['push', '--set-upstream', 'origin', 'topic']);
+});
+
+test('a detached HEAD takes its commit from the CLI, and falls back to the remembered one without `head`', () => {
+  const head = '4174b06770e775a1';
+  assert.equal(detachedCommit({ branch: null, detached: true, head }), head);
+  assert.equal(detachedCommit({ branch: null, detached: true, head }, 'old'), head);
+  assert.equal(detachedCommit({ branch: null }, 'old'), 'old');
+  assert.equal(detachedCommit({ branch: null }), undefined);
+  assert.equal(detachedCommit({ branch: 'main', detached: false, head }, 'old'), undefined);
+  assert.equal(detachedCommit({ head }, 'old'), undefined);
 });
