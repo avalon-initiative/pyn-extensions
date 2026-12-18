@@ -11,7 +11,7 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -37,7 +37,7 @@ jobs:
           files=$(git diff --name-only "$base" HEAD)
           echo "dev=$(echo "$files" | grep -qE '^(shared/|scripts/|Makefile|\.github/workflows/ci\.yml)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "godot=$(echo "$files" | grep -qE '^(godot|shared|scripts)/|^Makefile|^\.github/workflows/ci\.yml' && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "vscode=$(echo "$files" | grep -qE '^(vscode|shared)/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "vscode=$(echo "$files" | grep -qE '^(vscode|shared|scripts)/|^Makefile|^\.github/workflows/ci\.yml' && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Dev server and schemas
         if: steps.changed.outputs.dev == 'true' || github.event_name == 'workflow_dispatch'
@@ -48,23 +48,52 @@ jobs:
             make dev-down
           done
 
-      # The oldest Godot the add-on supports
       - name: Godot add-on
         if: steps.changed.outputs.godot == 'true' || github.event_name == 'workflow_dispatch'
-        env:
-          GODOT_RELEASE: 4.4-stable
-          GODOT_SHA512: 3d56a7698bdf7027e41e5e0a930b6b93f89a204eb95b9cd0b8ae25180231994029e211984863a5ebb59759b3e602ae1d042e745ab1b7cbbfeda62652c3936f60
         run: |
-          zip="Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
-          curl -fsSL -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/$GODOT_RELEASE/$zip"
-          echo "$GODOT_SHA512  $RUNNER_TEMP/$zip" | sha512sum -c
-          unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
-          export GODOT="$RUNNER_TEMP/${zip%.zip}"
-          make check-godot
-          make dev
-          make check-godot-live
-          make dev-down
+          # 4.4 is the oldest Godot the add-on supports; 4.8 the newest tested.
+          for spec in \
+            "4.4-stable 3d56a7698bdf7027e41e5e0a930b6b93f89a204eb95b9cd0b8ae25180231994029e211984863a5ebb59759b3e602ae1d042e745ab1b7cbbfeda62652c3936f60" \
+            "4.8-stable 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b"; do
+            set -- $spec
+            zip="Godot_v$1_linux.x86_64.zip"
+            curl -fsSL -o "$RUNNER_TEMP/$zip" "https://github.com/godotengine/godot/releases/download/$1/$zip"
+            echo "$2  $RUNNER_TEMP/$zip" | sha512sum -c
+            unzip -q "$RUNNER_TEMP/$zip" -d "$RUNNER_TEMP"
+            export GODOT="$RUNNER_TEMP/${zip%.zip}"
+            make check-godot-package
+            make check-godot
+            make dev
+            make check-godot-live
+            make dev-down
+          done
 
       - name: VS Code extension
         if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
         run: make check-vscode
+
+      # The oldest VS Code the extension supports and the current stable one, against the dev server
+      - name: VS Code versions
+        id: vscode-versions
+        if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          stable=$(curl -fsSL https://update.code.visualstudio.com/api/releases/stable | python3 -c 'import json,sys; print(json.load(sys.stdin)[0])')
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+
+      - name: Cache VS Code downloads
+        if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache@v6
+        with:
+          path: vscode/.vscode-test
+          key: vscode-test-1.90.0-${{ steps.vscode-versions.outputs.stable }}
+
+      - name: VS Code extension in VS Code 1.90 and stable
+        if: steps.changed.outputs.vscode == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgbm1 libasound2t64 libnss3 libgtk-3-0t64
+          make dev
+          for version in 1.90.0 "${{ steps.vscode-versions.outputs.stable }}"; do
+            make check-vscode-live VSCODE_VERSION="$version" XVFB="xvfb-run -a"
+          done
+          make dev-down

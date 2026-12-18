@@ -65,7 +65,9 @@ export function changesOf(status: StatusDoc, files: FileEntry[] = [], serverless
       out.merge.push({ ...base, kind: 'conflict' });
       continue;
     }
-    if (!serverless && f.states.includes('behind')) {
+    // A file only the server has is `new` with no revision here, and nothing staged for it.
+    const onServer = !serverless && f.states.includes('new') && f.staged === '-' && f.revision === null && server.has(f.path);
+    if (!serverless && (f.states.includes('behind') || onServer)) {
       const head = server.get(f.path)?.revision ?? null;
       const kind: ChangeKind = f.revision === null ? 'added' : head === null ? 'deleted' : 'modified';
       out.incoming.push({ ...base, kind, head });
@@ -74,7 +76,7 @@ export function changesOf(status: StatusDoc, files: FileEntry[] = [], serverless
     if (f.staged !== '-') {
       out.staged.push({ ...base, kind: f.staged === 'added' ? 'added' : f.staged });
     }
-    const kind = workingKind(f.states);
+    const kind = onServer ? undefined : workingKind(f.states);
     if (kind) out.working.push({ ...base, kind });
   }
   return out;
@@ -315,10 +317,15 @@ export function lockHolderText(state: PathState, when: (iso: string) => string):
   }
 }
 
+// `--message=` keeps a message that starts with `-` from being read as an option.
+export function commitArgs(message: string, all = false): string[] {
+  return ['commit', `--message=${message}`, ...(all ? ['-a', '-u'] : [])];
+}
+
 // An empty message keeps the tip's (`--no-edit`); either form keeps the CLI from opening an editor.
 export function amendArgs(message: string): string[] {
   const m = message.trim();
-  return ['commit', '--amend', ...(m ? ['-m', m] : ['--no-edit'])];
+  return ['commit', '--amend', ...(m ? [`--message=${m}`] : ['--no-edit'])];
 }
 
 // `commit --amend` with a path is a usage error either way (exit 129); a CLI without amend on a pyn server says the
@@ -370,6 +377,23 @@ export function isNoServer(e: unknown): boolean {
   return (e as { code?: unknown } | undefined)?.code === 'no_server';
 }
 
+// A refresh asks the CLI for state; a server that does not answer in this long is reported, not waited for.
+export const QUERY_TIMEOUT_MS = 30000;
+
+export function isTimeout(e: unknown): boolean {
+  return (e as { code?: unknown } | undefined)?.code === 'timeout';
+}
+
+export function timeoutText(server: string): string {
+  const who = server ? `The pyn server at ${server}` : 'The pyn server';
+  return `${who} is not answering (no reply in ${QUERY_TIMEOUT_MS / 1000} s). Check the connection; the next refresh tries again.`;
+}
+
+// `unpublished_commits` is absent from CLIs that predate it, which publish an empty branch all the same.
+export function hasOwnCommits(status: Pick<StatusDoc, 'unpublished_commits'>): boolean {
+  return status.unpublished_commits !== 0;
+}
+
 export const LOCKS_NEED_SERVER = 'locks start with a server';
 
 export const NO_SERVER_TEXT =
@@ -404,4 +428,34 @@ export function statusBarParts(o: { serverless: boolean; branch: boolean; unpubl
 
 export function pushesAfterCommit(setting: boolean, serverless: boolean): boolean {
   return setting && !serverless;
+}
+
+export interface MarkdownSink {
+  appendText(value: string): unknown;
+  appendMarkdown(value: string): unknown;
+}
+
+// Markdown syntax is written by us; every name, path and date goes through appendText, which escapes it.
+export function lockTooltip(md: MarkdownSink, state: PathState, waiting: boolean, when: (iso: string) => string): void {
+  md.appendMarkdown('**');
+  md.appendText(state.path);
+  md.appendMarkdown('**\n\n');
+  if (state.lock === 'free') md.appendMarkdown('$(person) Exclusive, nobody holds it. Lock it to edit.');
+  if (state.lock === 'mine') md.appendMarkdown('$(lock) You hold the lock.');
+  if (state.lock === 'other') {
+    md.appendMarkdown('$(lock) Locked by **');
+    md.appendText(state.owner ?? '');
+    md.appendMarkdown('**.');
+  }
+  if (state.expiresAt) {
+    md.appendMarkdown('\n\nLease ends ');
+    md.appendText(when(state.expiresAt));
+    md.appendMarkdown('.');
+  }
+  if (state.needsLock) md.appendMarkdown('\n\nYou changed it locally: lock it before pushing.');
+  if (state.needsResolve) {
+    md.appendMarkdown('\n\n$(warning) Edited on an older revision: keep mine or take theirs before committing.');
+  }
+  if (state.unpushed) md.appendMarkdown('\n\n$(cloud-upload) Committed, not pushed: the lock is waiting on the push.');
+  if (waiting) md.appendMarkdown("\n\n$(bell) You'll be told when it is free.");
 }

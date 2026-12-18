@@ -13,6 +13,7 @@ import { BranchDoc, branchName, branchNameError, branchPicks, checkoutArgs, publ
 import {
   amendArgs,
   cliVersionProblem,
+  commitArgs,
   Generation,
   hasConflictMarkers,
   lockHolderText,
@@ -22,6 +23,7 @@ import {
   pushesAfterCommit,
   pushHistory,
   renewText,
+  serverlessCliText,
   spawnProblem,
   webUrl,
 } from './model';
@@ -154,6 +156,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   const repoFor = (arg?: unknown): Repository | undefined => {
     if (arg instanceof Repository) return arg;
     if (arg instanceof Resource) return arg.repo;
+    if (isGroup(arg)) return groupRepo(arg);
     const rootUri = (arg as { rootUri?: vscode.Uri } | undefined)?.rootUri;
     if (rootUri) return repos.find((r) => r.root === rootUri.fsPath) ?? repos[0];
     const uri = uriOf(arg) ?? vscode.window.activeTextEditor?.document.uri;
@@ -188,11 +191,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     return repo && rel !== undefined ? { repo, rel } : undefined;
   };
 
+  // The repository a Source Control group belongs to, empty or not; a group that is nobody's here yields nothing.
   const groupRepo = (arg: unknown): Repository | undefined => {
-    const states = (arg as { resourceStates?: unknown[] } | undefined)?.resourceStates;
-    const first = Array.isArray(states) ? states[0] : undefined;
+    const owner = repos.find((r) => r.hasGroup(arg));
+    if (owner) return owner;
+    const first = isGroup(arg) ? arg.resourceStates[0] : undefined;
     return first instanceof Resource ? first.repo : undefined;
   };
+
+  // Local edits to a file (or any file) that are not on disk yet: an open editor with unsaved changes.
+  const unsaved = (repo: Repository, rel?: string): boolean =>
+    vscode.workspace.textDocuments.some((d) => {
+      const r = d.isDirty ? repo.relative(d.uri) : undefined;
+      return r !== undefined && (rel === undefined || r === rel);
+    });
 
   const resources = (arg: unknown, more: unknown): Resource[] => {
     const list = Array.isArray(more) ? more : [arg];
@@ -373,7 +385,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     if (!repo) return;
     const msg = await askMessage(repo);
     if (!msg) return;
-    const args = ['commit', '-m', msg];
+    await repo.refresh();
+    let all = false;
     if (!repo.changes.staged.length) {
       if (!repo.changes.working.length) {
         void vscode.window.showInformationMessage('There are no changes to commit.');
@@ -390,9 +403,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         if (!pick) return;
         if (pick === 'Always') await config.update('smartCommit', true, vscode.ConfigurationTarget.Global);
       }
-      args.push('-a', '-u');
+      all = true;
     }
-    if (!(await runRefusable(repo, 'Committing', args))) return;
+    if (!(await runRefusable(repo, 'Committing', commitArgs(msg, all)))) return;
     await committed(repo, msg);
     if (pushesAfterCommit(vscode.workspace.getConfiguration('pyn').get<boolean>('pushAfterCommit', false), repo.serverless)) {
       await push(repo);
@@ -404,6 +417,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     const repo = repoFor(arg);
     if (!repo?.amend) return;
     const msg = repo.scm.inputBox.value.trim();
+    await repo.refresh();
     if (!(await runRefusable(repo, 'Amending Commit', amendArgs(msg)))) return;
     if (msg) await remember(repo, msg);
     repo.scm.inputBox.value = '';
@@ -415,6 +429,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     const repo = waiting ?? onlineFor(groupRepo(arg) ?? arg);
     if (!repo) return;
     await repo.refresh();
+    if (repo.noUpstream && !repo.unpublished) {
+      void vscode.window.showInformationMessage(`There is nothing to publish: "${repo.noUpstream}" has no commit of its own yet.`);
+      return;
+    }
     const branch = repo.unpublished;
     if (branch && !publish) {
       const pick = await vscode.window.showWarningMessage(
@@ -482,8 +500,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   const accept = (side: '--ours' | '--theirs', all: boolean) => async (arg: unknown, more: unknown) => {
     const repo = all ? repoFor(groupRepo(arg) ?? arg) : resources(arg, more)[0]?.repo;
     if (!repo) return;
-    const paths = all ? repo.changes.merge.map((c) => c.path) : resources(arg, more).map((r) => r.change.path);
+    await repo.refresh();
+    const merging = new Set(repo.changes.merge.map((c) => c.path));
+    const paths = (all ? [...merging] : resources(arg, more).map((r) => r.change.path)).filter((p) => merging.has(p));
     if (!paths.length) return;
+    if (paths.some((p) => unsaved(repo, p))) {
+      const pick = await vscode.window.showWarningMessage(
+        `${side === '--ours' ? 'Current' : 'Incoming'} replaces the file, and an editor holds changes to it that are not saved. Replace anyway?`,
+        { modal: true },
+        'Replace',
+      );
+      if (!pick) return;
+    }
     await repo.cli.exec(repo.root, ['checkout', side, '--', ...paths]);
     await repo.refresh();
   };
@@ -543,6 +571,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   const checkout = async (arg?: unknown) => {
     const repo = repoFor(arg);
     if (!repo?.history) return;
+    await repo.refresh();
     const pick = await pickBranch(repo, 'Select a ref to checkout', true);
     if (!pick) return;
     if (pick.action) return createBranch(repo, pick.action === 'createFrom');
@@ -565,8 +594,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   };
 
   // `pyn init` in a workspace folder that holds no repository yet.
-  const init = async () => {
-    const folders = (vscode.workspace.workspaceFolders ?? []).filter((f) => !findRoot(f.uri.fsPath));
+  const init = async (arg?: unknown) => {
+    const given = arg instanceof vscode.Uri ? { uri: arg, name: path.basename(arg.fsPath) } : undefined;
+    const folders = given ? [given] : (vscode.workspace.workspaceFolders ?? []).filter((f) => !findRoot(f.uri.fsPath));
     if (!folders.length) {
       void vscode.window.showInformationMessage('Every folder here is already a pyn repository.');
       return;
@@ -579,6 +609,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
             { placeHolder: 'Select the folder to initialize' },
           ))?.folder;
     if (!folder) return;
+    if (!(await cli.serverlessCapable())) {
+      void vscode.window.showErrorMessage(serverlessCliText);
+      return;
+    }
     await withProgress('Initializing Repository', () => cli.exec(folder.uri.fsPath, ['init']));
     await open();
   };
@@ -613,8 +647,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.checkoutVersion', guard(async (item: RevisionItem) => {
       if (!(item instanceof RevisionItem) || !item.rev.ref) return;
       const { repo, rel } = item;
+      await repo.refresh();
       const changes = repo.changes;
-      if ([...changes.working, ...changes.staged, ...changes.merge].some((c) => c.path === rel)) {
+      if ([...changes.working, ...changes.staged, ...changes.merge].some((c) => c.path === rel) || unsaved(repo, rel)) {
         const pick = await vscode.window.showWarningMessage(
           `${rel} has local changes. Check out the version from ${shortId(item.rev.entry.commit)} and discard them?`,
           { modal: true },
@@ -629,9 +664,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       const node = arg as HistoryNode | undefined;
       if (node?.kind !== 'commit') return;
       const { repo, entry } = node;
+      await repo.refresh();
       const changes = repo.changes;
       let force = false;
-      if (changes.working.length || changes.staged.length || changes.merge.length) {
+      if (changes.working.length || changes.staged.length || changes.merge.length || unsaved(repo)) {
         const discard = 'Discard and Check Out';
         const pick = await vscode.window.showWarningMessage(
           `The workspace has local changes. Check out ${shortId(entry.commit)}?`,
@@ -675,7 +711,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       if (!repo) return;
       await repo.refresh();
       // The CLI refuses `update` on a branch the server does not have.
-      if (!repo.unpublished) await update(repo);
+      if (!repo.noUpstream) await update(repo);
       if (repo.unpublished || repo.status.unpublished_commits > 0) await push(repo);
     })),
     vscode.commands.registerCommand('pyn.stage', guard(async (arg: unknown, more: unknown) => {
@@ -699,7 +735,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.stageAll', guard(async (arg?: unknown) => {
-      const repo = repoFor(groupRepo(arg) ?? arg);
+      const repo = repoFor(arg);
       if (!repo) return;
       await repo.cli.exec(repo.root, ['add', '.']);
       await repo.refresh();
@@ -712,8 +748,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.unstageAll', guard(async (arg?: unknown) => {
-      const repo = repoFor(groupRepo(arg) ?? arg);
-      if (!repo || !repo.changes.staged.length) return;
+      const repo = repoFor(arg);
+      if (!repo) return;
+      await repo.refresh();
+      if (!repo.changes.staged.length) return;
       await repo.cli.exec(repo.root, ['restore', '--staged', '--', ...repo.changes.staged.map((c) => c.path)]);
       await repo.refresh();
     })),
@@ -721,15 +759,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       const list = resources(arg, more);
       if (!list.length) return;
       const repo = list[0].repo;
-      const names = list.map((r) => r.change.path);
+      await repo.refresh();
+      const now = new Map([...repo.changes.merge, ...repo.changes.staged, ...repo.changes.working].map((c) => [c.path, c.kind]));
+      const live = list.filter((r) => now.has(r.change.path)).map((r) => new Resource(repo, { ...r.change, kind: now.get(r.change.path)! }, r.staged));
+      if (!live.length) return;
+      const names = live.map((r) => r.change.path);
       const pick = await vscode.window.showWarningMessage(
         `Discard changes in ${names.length === 1 ? names[0] : `${names.length} files`}? This cannot be undone.`,
         { modal: true },
         'Discard',
       );
       if (!pick) return;
-      const untracked = list.filter((r) => r.change.kind === 'untracked');
-      const tracked = list.filter((r) => r.change.kind !== 'untracked');
+      const untracked = live.filter((r) => r.change.kind === 'untracked');
+      const tracked = live.filter((r) => r.change.kind !== 'untracked');
       for (const r of untracked) await vscode.workspace.fs.delete(r.resourceUri, { useTrash: true });
       if (tracked.length) {
         await repo.cli.exec(repo.root, ['checkout', '--yes', '--', ...tracked.map((r) => r.change.path)]);
@@ -768,7 +810,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     vscode.commands.registerCommand('pyn.unlock', guard(async (arg?: unknown) => {
       const t = target(arg);
       if (!t || !online(t.repo)) return;
-      if (t.repo.letterOf(t.rel) || t.repo.states.get(t.rel)?.unpushed) {
+      await t.repo.refresh();
+      if (t.repo.letterOf(t.rel) || t.repo.states.get(t.rel)?.unpushed || unsaved(t.repo, t.rel)) {
         const pick = await vscode.window.showWarningMessage(
           `${t.rel} has local changes. Unlocking lets someone else change it; your edit may then need to be discarded.`,
           { modal: true },
@@ -862,6 +905,10 @@ function findRoot(start: string): string | undefined {
     if (up === dir) return undefined;
     dir = up;
   }
+}
+
+function isGroup(arg: unknown): arg is { resourceStates: unknown[] } {
+  return Array.isArray((arg as { resourceStates?: unknown } | undefined)?.resourceStates);
 }
 
 function uriOf(arg: unknown): vscode.Uri | undefined {

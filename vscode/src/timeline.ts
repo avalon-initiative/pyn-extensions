@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { refUri } from './base';
-import { FileRevision, fileRevisions, refLabel, revisionState, shortId } from './history';
+import { commitTooltip, FileRevision, fileRevisions, moreMark, refLabel, revisionState, shortId } from './history';
 import { Repository } from './repository';
 
 export const TIMELINE_ID = 'pyn-history';
@@ -27,13 +27,11 @@ export class RevisionItem implements vscode.TimelineItem {
     this.label = e.summary || '(no message)';
     this.timestamp = Date.parse(e.at);
     this.id = e.commit;
-    this.description = e.author;
+    this.description = [moreMark(e), e.author].filter(Boolean).join(' · ');
     this.contextValue = rev.ref === undefined ? 'pyn:commit' : 'pyn:commit:readable';
     const state = revisionState(e, rev.numbered);
     this.tooltip = new vscode.MarkdownString(undefined, true);
-    this.tooltip.appendMarkdown(`$(account) **${e.author}**, ${new Date(e.at).toLocaleString()}\n\n`);
-    this.tooltip.appendText(e.summary);
-    this.tooltip.appendMarkdown(`\n\n---\n\n$(git-commit) \`${shortId(e.commit)}\`${state ? ` · ${state}` : ''}`);
+    commitTooltip(this.tooltip, e, state, (iso) => new Date(iso).toLocaleString());
     this.resourceUri = this.revisionUri();
     this.command = this.changesCommand();
   }
