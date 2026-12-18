@@ -568,6 +568,15 @@ export function pullBlock(s: PullState): string | undefined {
   return undefined;
 }
 
+// `pyn update` skips a changed file but moves the branch past it, so the next push would drop the teammate's change (pyn#2562).
+export function updateBlock(changes: Pick<Changes, 'staged' | 'working' | 'incoming'>, unsaved: readonly string[]): string | undefined {
+  const incoming = new Set(changes.incoming.map((c) => c.path));
+  const edited = [...changes.staged, ...changes.working].filter((c) => c.kind !== 'untracked').map((c) => c.path);
+  const paths = [...new Set([...edited, ...unsaved])].filter((p) => incoming.has(p));
+  if (!paths.length) return undefined;
+  return `The server has a newer version of ${names(paths)}, which you changed. Commit your changes first, then Sync merges both; or discard them.`;
+}
+
 export function pullConflictText(paths: readonly string[]): string {
   return `Pull stopped: ${names(paths)} ${paths.length === 1 ? 'conflicts' : 'conflict'}. Resolve ${paths.length === 1 ? 'it' : 'them'} in Merge Changes, stage ${paths.length === 1 ? 'it' : 'them'}, commit, then Sync again. Nothing was pushed.`;
 }
@@ -607,6 +616,11 @@ export function abortEditedText(paths: readonly string[]): string {
 export function commitMergeText(paths: readonly string[]): string {
   const one = paths.length === 1;
   return `${names(paths)} still ${one ? 'conflicts' : 'conflict'}. Resolve ${one ? 'it' : 'them'} in Merge Changes and stage ${one ? 'it' : 'them'}, then commit.`;
+}
+
+// The push failed and the files do not show why; the CLI's own words lead.
+export function refusedText(reason: string): string {
+  return `${reason}\n\nIf a teammate pushed first, pull and push again.`;
 }
 
 export function divergedText(branch: string | null | undefined): string {

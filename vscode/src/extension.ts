@@ -38,6 +38,8 @@ import {
   needsResolveText,
   pullBlock,
   pullConflictText,
+  refusedText,
+  updateBlock,
   abortEditedText,
   clashText,
   commitMergeText,
@@ -682,8 +684,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
     if (!(e instanceof PynError) || e.exit !== 1 || !repo.pull) return false;
     const on = repo.status.branch;
     await repo.refresh();
-    if (!diverged(repo.status, repo.changes.incoming.length)) return false;
-    const pick = await vscode.window.showWarningMessage(divergedText(on), { modal: true }, 'Pull and Push', 'Pull');
+    // A push that only deleted files shows nothing incoming, so the refusal is enough; a missing lock is another matter.
+    if (!(repo.status.unpublished_commits > 0) || [...repo.states.values()].some((s) => s.needsLock)) return false;
+    const text = diverged(repo.status, repo.changes.incoming.length) ? divergedText(on) : refusedText(e.message);
+    const pick = await vscode.window.showWarningMessage(text, { modal: true }, 'Pull and Push', 'Pull');
     if (!pick || !(await settled(repo))) return true;
     if ((await pull(repo, on)) === 'done' && pick === 'Pull and Push') await push(repo, false, on);
     return true;
@@ -832,6 +836,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       const seen = repo.status.branch;
       await repo.refresh();
       if (!(await stillOn(repo, seen, 'Update', (b) => `Update ${b} instead?`))) return undefined;
+    }
+    const block = updateBlock(repo.changes, repo.changes.incoming.map((c) => c.path).filter((p) => unsaved(repo, p)));
+    if (block) {
+      void vscode.window.showWarningMessage(block);
+      return 'stopped';
     }
     const clash = await repo.clashes();
     if (clash.length) {
