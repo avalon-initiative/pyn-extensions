@@ -157,7 +157,8 @@ export class Cli {
         release();
         if (done) return;
         done = true;
-        if (code === 0 && watched) dog!.answered();
+        // `branch` may answer from the workspace alone, which says nothing about the server.
+        if (code === 0 && watched && args.find((a) => !a.startsWith('-')) !== 'branch') dog!.answered();
         if (stderr.trim()) this.log(stderr.trimEnd());
         resolve({ code: code ?? 1, stdout, stderr });
       });

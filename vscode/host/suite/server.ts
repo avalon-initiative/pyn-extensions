@@ -377,6 +377,54 @@ test('Stage All on an empty group acts on the repository the group belongs to', 
   }
 });
 
+test('rows from two repositories are staged, unstaged and discarded each in its own', async () => {
+  const Ctor = repo.constructor as new (root: string, name: string, cli: Repository['cli']) => Repository;
+  const bobDir = env('PYN_BOB_DIR');
+  const second = new Ctor(bobDir, 'bob', repo.cli);
+  await second.start();
+  api.repositories().push(second);
+  const dialogs = stubDialogs({ showWarningMessage: 'Discard' });
+  const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const [README, PLAYER] = ['README.md', 'scripts/player.gd'];
+  const before = { readme: read(bobDir, README), player: read(root(), PLAYER), mine: read(root(), README) };
+  try {
+    // The path selected in bob's repository is edited in alice's too, where nobody selected it.
+    write(root(), README, 'alice, not selected\n');
+    write(root(), PLAYER, 'alice, selected\n');
+    write(bobDir, README, 'bob, selected\n');
+    await Promise.all([repo.refresh(), second.refresh()]);
+    const rowIn = (r: Repository, group: 'changes' | 'staged', rel: string) => {
+      const hit = r.groups()[group].find((x) => r.relative(x.resourceUri) === rel);
+      assert.ok(hit, `${rel} in ${group}`);
+      return hit;
+    };
+    const ours = (list: string[]) => list.filter((p) => p === README || p === PLAYER);
+    const stagedNow = () => [repo, second].map((r) => ours(paths(r, r.groups().staged)));
+    const rows = (group: 'changes' | 'staged') => [rowIn(repo, group, PLAYER), rowIn(second, group, README)];
+    await command('pyn.stage', ...rows('changes'));
+    assert.deepEqual(stagedNow(), [[PLAYER], [README]]);
+    await command('pyn.unstage', ...rows('staged'));
+    assert.deepEqual(stagedNow(), [[], []]);
+    await command('pyn.discard', ...rows('changes'));
+    assert.equal(read(root(), README), 'alice, not selected\n', 'an edit nobody selected stays');
+    assert.equal(read(root(), PLAYER), before.player);
+    assert.equal(read(bobDir, README), before.readme);
+    const asked = dialogs.calls.find((c) => c.method === 'showWarningMessage')!.text;
+    assert.ok(asked.includes(PLAYER) && asked.includes(`bob/${README}`), asked);
+    noErrors(dialogs.calls);
+  } finally {
+    dialogs.restore();
+    api.repositories().pop();
+    second.dispose();
+    pyn('alice', 'restore', '--staged', '--', README, PLAYER);
+    pynAt(bobDir, env('PYN_BOB_CONFIG_DIR'), 'restore', '--staged', '--', README);
+    write(root(), README, before.mine);
+    write(root(), PLAYER, before.player);
+    write(bobDir, README, before.readme);
+    await repo.refresh();
+  }
+});
+
 test('Initialize Repository needs a CLI that works with no server, and creates nothing otherwise', async () => {
   const dir = tempDir();
   const dialogs = stubDialogs();
@@ -484,6 +532,45 @@ test('Publish Branch, Push, Sync, Commit, Amend and Undo ask when a terminal mov
   fs.rmSync(path.join(root(), `branches/${two}-more.txt`), { force: true });
   pyn('alice', 'switch', 'main');
   await repo.refresh();
+});
+
+test('a branch switched while the files were being read stops Commit, Amend, Push and Undo', async () => {
+  const [one, two] = [`read-${id}`, `during-${id}`];
+  branchWithCommit(one);
+  pyn('alice', 'switch', '-c', two);
+  pyn('alice', 'switch', one);
+  const tips = () => branchDoc().branches.filter((b) => b.name === one || b.name === two);
+  const refresh = repo.refresh;
+  const dialogs = stubDialogs({ showWarningMessage: 'Yes' });
+  try {
+    write(root(), `branches/${two}.txt`, 'x\n');
+    pyn('alice', 'add', '--', `branches/${two}.txt`);
+    await repo.refresh();
+    const before = tips();
+    for (const name of ['pyn.commit', 'pyn.push', 'pyn.publishBranch', ...(repo.amend ? ['pyn.commitAmend'] : []), 'pyn.undoCommit']) {
+      pyn('alice', 'switch', one);
+      await refresh.call(repo);
+      dialogs.calls.length = 0;
+      repo.scm.inputBox.value = 'message';
+      // As if `status` read the branch first and then took long over the files.
+      repo.refresh = async () => {
+        await refresh.call(repo);
+        pyn('alice', 'switch', two);
+      };
+      await command(name, repo);
+      repo.refresh = refresh;
+      assert.deepEqual(tips(), before, `${name} changed or published nothing`);
+      assert.ok(dialogs.calls.some((c) => c.text.includes('while pyn was reading')), `${name}: ${JSON.stringify(dialogs.calls)}`);
+    }
+  } finally {
+    repo.refresh = refresh;
+    repo.scm.inputBox.value = '';
+    dialogs.restore();
+    pyn('alice', 'restore', '--staged', '--', `branches/${two}.txt`);
+    fs.rmSync(path.join(root(), `branches/${two}.txt`), { force: true });
+    pyn('alice', 'switch', 'main');
+    await repo.refresh();
+  }
 });
 
 test('Sync on a new branch with no commit says there is nothing to publish', async () => {

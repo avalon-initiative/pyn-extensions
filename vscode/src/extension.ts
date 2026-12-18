@@ -17,15 +17,18 @@ import {
   addArgs,
   amendArgs,
   branchChangeText,
+  branchMovedText,
   nothingToPublishText,
   Seen,
   unstageArgs,
   cliVersionProblem,
   commitArgs,
   Generation,
+  groupBy,
   hasConflictMarkers,
   lockHolderText,
   NO_SERVER_TEXT,
+  names,
   needsResolvePaths,
   needsResolveText,
   pushesAfterCommit,
@@ -411,10 +414,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
   };
 
   // The branch the person saw is the one to act on: when the refresh finds another, both names are asked about.
+  const settled = async (repo: Repository): Promise<boolean> => {
+    const now = await repo.liveBranch();
+    if (now === undefined || repo.status.branch === undefined || now === repo.status.branch) return true;
+    repo.scheduleRefresh(0);
+    void vscode.window.showWarningMessage(branchMovedText(now, repos.length > 1 ? repo.name : undefined));
+    return false;
+  };
+
   const stillOn = async (repo: Repository, seen: Seen, button: string, question: (now: string) => string): Promise<boolean> => {
+    if (!(await settled(repo))) return false;
     const now = repo.status.branch;
     const text = branchChangeText(seen, now, question(branchWord(now)), repos.length > 1 ? repo.name : undefined);
-    return !text || !!(await vscode.window.showWarningMessage(text, { modal: true }, button));
+    return !text || (!!(await vscode.window.showWarningMessage(text, { modal: true }, button)) && settled(repo));
   };
 
   const historyKey = (repo: Repository) => `pyn.messages:${repo.root}`;
@@ -466,10 +478,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       }
       all = true;
     }
+    const on = repo.status.branch;
+    if (all && !(await settled(repo))) return;
     if (!(await runRefusable(repo, 'Committing', commitArgs(msg, all)))) return;
     await committed(repo, msg);
     if (pushesAfterCommit(vscode.workspace.getConfiguration('pyn').get<boolean>('pushAfterCommit', false), repo.serverless)) {
-      await push(repo, false, repo.status.branch);
+      await push(repo, false, on);
     }
   };
 
@@ -576,11 +590,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
 
   const accept = (side: '--ours' | '--theirs', all: boolean) => async (...args: unknown[]) => {
     const rows = resources(...args);
-    const repo = all ? repoFor(groupRepo(args[0]) ?? args[0]) : rows[0]?.repo;
-    if (!repo) return;
+    const only = all ? repoFor(groupRepo(args[0]) ?? args[0]) : undefined;
+    const jobs = all ? (only ? [[only, []] as const] : []) : [...groupBy(rows, (r) => r.repo)];
+    for (const [repo, list] of jobs) await acceptIn(repo, side, all, list.map((r) => r.change.path));
+  };
+
+  const acceptIn = async (repo: Repository, side: '--ours' | '--theirs', all: boolean, chosen: string[]): Promise<void> => {
     await repo.refresh();
     const merging = new Set(repo.changes.merge.map((c) => c.path));
-    const paths = (all ? [...merging] : rows.map((r) => r.change.path)).filter((p) => merging.has(p));
+    const paths = (all ? [...merging] : chosen).filter((p) => merging.has(p));
     if (!paths.length) return;
     const edited: string[] = [];
     for (const p of paths) if (unsaved(repo, p) || (await repo.editedSinceMerge(p))) edited.push(p);
@@ -813,9 +831,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       else if (repo.unpublished || repo.status.unpublished_commits > 0) await push(repo, false, on);
     })),
     vscode.commands.registerCommand('pyn.stage', guard(async (...args: unknown[]) => {
-      const list = resources(...args).filter((r) => !r.incoming);
+      const list = resources(...args).filter((r) => !r.incoming && !r.outgoing);
       if (!list.length) return;
-      const repo = list[0].repo;
       const marked: string[] = [];
       for (const r of list.filter((x) => x.change.kind === 'conflict')) {
         const text = await vscode.workspace.fs.readFile(r.resourceUri).then((b) => Buffer.from(b).toString('utf8'), () => '');
@@ -829,8 +846,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
         );
         if (!pick) return;
       }
-      await repo.cli.exec(repo.root, addArgs(list.map((r) => r.change.path)));
-      await repo.refresh();
+      for (const [repo, rows] of groupBy(list, (r) => r.repo)) {
+        await repo.cli.exec(repo.root, addArgs(rows.map((r) => r.change.path)));
+        await repo.refresh();
+      }
     })),
     vscode.commands.registerCommand('pyn.stageAll', guard(async (arg?: unknown) => {
       const repo = repoFor(arg);
@@ -839,11 +858,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.unstage', guard(async (...args: unknown[]) => {
-      const list = resources(...args);
-      if (!list.length) return;
-      const repo = list[0].repo;
-      await repo.cli.exec(repo.root, unstageArgs(list.map((r) => r.change.path)));
-      await repo.refresh();
+      for (const [repo, rows] of groupBy(resources(...args).filter((r) => r.staged), (r) => r.repo)) {
+        await repo.cli.exec(repo.root, unstageArgs(rows.map((r) => r.change.path)));
+        await repo.refresh();
+      }
     })),
     vscode.commands.registerCommand('pyn.unstageAll', guard(async (arg?: unknown) => {
       const repo = repoFor(arg);
@@ -854,27 +872,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.discard', guard(async (...args: unknown[]) => {
-      const list = resources(...args);
-      if (!list.length) return;
-      const repo = list[0].repo;
-      await repo.refresh();
-      const now = new Map([...repo.changes.merge, ...repo.changes.staged, ...repo.changes.working].map((c) => [c.path, c.kind]));
-      const live = list.filter((r) => now.has(r.change.path)).map((r) => new Resource(repo, { ...r.change, kind: now.get(r.change.path)! }, r.staged));
+      const live: Resource[] = [];
+      const chosen = resources(...args).filter((r) => !r.incoming && !r.outgoing);
+      for (const [repo, rows] of groupBy(chosen, (r) => r.repo)) {
+        await repo.refresh();
+        const now = new Map([...repo.changes.merge, ...repo.changes.staged, ...repo.changes.working].map((c) => [c.path, c.kind]));
+        for (const r of rows) {
+          const kind = now.get(r.change.path);
+          if (kind) live.push(new Resource(repo, { ...r.change, kind }, r.staged));
+        }
+      }
       if (!live.length) return;
-      const names = live.map((r) => r.change.path);
+      const jobs = groupBy(live, (r) => r.repo);
+      const shown = live.map((r) => (jobs.size > 1 ? `${r.repo.name}/${r.change.path}` : r.change.path));
       const pick = await vscode.window.showWarningMessage(
-        `Discard changes in ${names.length === 1 ? names[0] : `${names.length} files`}? This cannot be undone.`,
+        `Discard changes in ${names(shown)}? This cannot be undone.`,
         { modal: true },
         'Discard',
       );
       if (!pick) return;
-      const untracked = live.filter((r) => r.change.kind === 'untracked');
-      const tracked = live.filter((r) => r.change.kind !== 'untracked');
-      for (const r of untracked) await vscode.workspace.fs.delete(r.resourceUri, { useTrash: true });
-      if (tracked.length) {
-        await repo.cli.exec(repo.root, ['checkout', '--yes', '--', ...tracked.map((r) => r.change.path)]);
+      for (const [repo, rows] of jobs) {
+        const tracked = rows.filter((r) => r.change.kind !== 'untracked');
+        for (const r of rows) if (r.change.kind === 'untracked') await vscode.workspace.fs.delete(r.resourceUri, { useTrash: true });
+        if (tracked.length) await repo.cli.exec(repo.root, ['checkout', '--yes', '--', ...tracked.map((r) => r.change.path)]);
+        await repo.refresh();
       }
-      await repo.refresh();
     })),
     vscode.commands.registerCommand('pyn.openFile', guard(async (...args: unknown[]) => {
       const uris = new Map<string, vscode.Uri>();

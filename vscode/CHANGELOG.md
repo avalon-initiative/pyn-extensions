@@ -36,7 +36,7 @@ Fixed:
 - PYN stays in Source Control when the server cannot be reached or you are signed out, and comes back by itself, with no
   reload.
 - Staging or unstaging `tex[1].txt` no longer also stages `tex1.txt`: file names are never read as patterns.
-- With several files selected, the buttons and menu entries act on all of them.
+- With several files selected, the buttons and menu entries act on all of them, each in its own repository.
 - Sync on a new branch with no commit says there is nothing to publish.
 - Commit messages and file names that start with `-` work.
 - Names and messages from a repository are shown as plain text in hovers.

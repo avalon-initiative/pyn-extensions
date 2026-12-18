@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { ChildProcess } from 'node:child_process';
 import * as vscode from 'vscode';
@@ -454,6 +454,12 @@ export class Repository implements vscode.Disposable {
     ];
   }
 
+  // The branch checked out right now: `status` names the one from before it read every file, which can take long.
+  async liveBranch(): Promise<string | null | undefined> {
+    if (!this.history) return this.status.branch;
+    return this.cli.query<BranchDoc>(this.root, ['branch']).then((d) => d.current, () => this.status.branch);
+  }
+
   private async readState(): Promise<void> {
     await this.recheckServer();
     const [status, files, branches] = await Promise.all([
@@ -628,7 +634,9 @@ export class Repository implements vscode.Disposable {
   }
 }
 
-function hashOf(file: string): Promise<string | undefined> {
+async function hashOf(file: string): Promise<string | undefined> {
+  // Never through a link, which may lead anywhere.
+  if (!(await lstat(file).catch(() => undefined))?.isFile()) return undefined;
   return new Promise((resolve) => {
     const h = createHash('sha1');
     createReadStream(file)

@@ -490,11 +490,23 @@ export function branchChangeText(seen: Seen, now: Seen, question: string, repo?:
   return `The branch${where} was ${branchWord(seen)} when you started, and is ${branchWord(now)} now. ${question}`;
 }
 
+// The branch moved while the state was being read, so what was read belongs to another branch.
+export function branchMovedText(now: Seen, repo?: string): string {
+  return `The branch${repo ? ` in ${repo}` : ''} changed to ${branchWord(now)} while pyn was reading the files. Nothing was done; try again.`;
+}
+
+// Splits selected rows by their repository: a path means another file in the next one.
+export function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
+  const out = new Map<K, T[]>();
+  for (const item of items) out.set(key(item), [...(out.get(key(item)) ?? []), item]);
+  return out;
+}
+
 export function nothingToPublishText(branch: string): string {
   return `There is nothing to publish: "${branch}" has no commit of its own yet.`;
 }
 
-function names(paths: readonly string[], max = 5): string {
+export function names(paths: readonly string[], max = 5): string {
   const shown = paths.slice(0, max).join(', ');
   return paths.length > max ? `${shown} and ${paths.length - max} more` : shown;
 }
