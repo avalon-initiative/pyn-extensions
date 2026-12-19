@@ -313,3 +313,7 @@ export function amendArgs(message: string): string[] {
 export function amendSupported(code: number, stderr: string): boolean {
   return code === 129 && !/applies to a git repository|unexpected argument/.test(stderr);
 }
+
+export function isShownErrorCode(code: string): boolean {
+  return code === 'not_found' || code === 'plaintext_refused';
+}

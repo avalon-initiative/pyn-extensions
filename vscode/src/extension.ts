@@ -13,6 +13,7 @@ import { BranchDoc, branchName, branchNameError, branchPicks, checkoutArgs, refL
 import {
   amendArgs,
   hasConflictMarkers,
+  isShownErrorCode,
   lockHolderText,
   needsResolvePaths,
   needsResolveText,
@@ -76,7 +77,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       } catch (e) {
         repo.dispose();
         output.warn(`${root}: ${message(e)}`);
-        if (e instanceof PynError && e.code === 'not_found') void vscode.window.showErrorMessage(e.message);
+        if (e instanceof PynError && isShownErrorCode(e.code)) void vscode.window.showErrorMessage(e.message);
         continue;
       }
       repo.onDidChange(() => {

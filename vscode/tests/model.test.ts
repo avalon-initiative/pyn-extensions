@@ -9,6 +9,7 @@ import {
   expiringText,
   renewText,
   hasConflictMarkers,
+  isShownErrorCode,
   lockGroups,
   lockHolderText,
   needsResolvePaths,
@@ -224,6 +225,13 @@ test('expiring and renew texts', () => {
     'Renewed 2 locks. Held as long as the policy allows, commit or unlock: c.',
   );
   assert.equal(renewText({ renewed: [], at_limit: [] }, when), 'You hold no locks to renew.');
+});
+
+test('isShownErrorCode shows not_found and plaintext_refused', () => {
+  assert.equal(isShownErrorCode('not_found'), true);
+  assert.equal(isShownErrorCode('plaintext_refused'), true);
+  assert.equal(isShownErrorCode('lock_held'), false);
+  assert.equal(isShownErrorCode('other_code'), false);
 });
 
 test('amend takes the box message or keeps the tip message', () => {
