@@ -37,7 +37,7 @@ import {
   untrackedOnServer,
 } from './model';
 import { baseUri, refUri } from './base';
-import { BranchDoc, LogEntry, branchTitle, detachArgs, detachedCommit, historyKey, shortId, unpublishedBranch } from './history';
+import { BranchDoc, LogEntry, branchTitle, detachArgs, detachedCommit, historyKey, publishedBase, shortId, unpublishedBranch } from './history';
 
 const LETTERS: Record<ChangeKind, string> = {
   modified: 'M',
@@ -265,6 +265,15 @@ export class Repository implements vscode.Disposable {
   private committedAt(rel: string, kind?: ChangeKind): vscode.Uri | undefined {
     const head = this.status.head;
     return head && committedBase(kind, this.states.has(rel), head, this.local) ? refUri(this.root, rel, { commit: head }) : undefined;
+  }
+
+  // The base of an outgoing or incoming change: without a revision number, HEAD may already hold your unpushed commit.
+  async syncBaseOf(change: Change): Promise<vscode.Uri | undefined> {
+    const states = this.status.files.find((f) => f.path === change.path)?.states;
+    if (this.serverless || change.revision || !states?.includes('local_commit')) return this.baseOf(change);
+    if (!this.local || !this.history) return undefined;
+    const commit = publishedBase(states, await this.log(change.path));
+    return commit ? refUri(this.root, change.path, { commit }) : undefined;
   }
 
   headOf(change: Change): vscode.Uri | undefined {

@@ -177,6 +177,14 @@ export function fileRevisions(entries: readonly LogEntry[], local = false): File
   }));
 }
 
+// The published commit an unpushed change of a path starts from. None when the server is ahead too: `log` lists the
+// commits HEAD lacks as published as well.
+export function publishedBase(states: readonly string[], entries: readonly LogEntry[]): string | undefined {
+  if (states.includes('behind')) return undefined;
+  const entry = entries.find((e) => e.published);
+  return entry && !entry.deleted ? entry.commit : undefined;
+}
+
 // A revision number for a numbered path, else the commit's short hash.
 export function refLabel(ref: FileRef, commit: string, numbered: boolean): string {
   return numbered && 'revision' in ref ? String(ref.revision) : shortId(commit);

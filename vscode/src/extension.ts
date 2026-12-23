@@ -1063,7 +1063,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PynApi
       for (const uri of uris.values()) await vscode.commands.executeCommand('vscode.open', uri);
     })),
     vscode.commands.registerCommand('pyn.openChange', guard(async (res: Resource) => {
-      const base = res.repo.baseOf(res.change);
+      const base = res.incoming || res.outgoing ? await res.repo.syncBaseOf(res.change) : res.repo.baseOf(res.change);
       const name = path.basename(res.change.path);
       if (res.outgoing) {
         const committed = res.repo.committedOf(res.change);

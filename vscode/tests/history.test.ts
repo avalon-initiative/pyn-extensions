@@ -22,6 +22,7 @@ import {
   revisionState,
   shortId,
   unpublishedBranch,
+  publishedBase,
 } from '../src/history';
 import { Changes } from '../src/model';
 
@@ -253,4 +254,15 @@ test('a published version with no revision number is read by its commit', () => 
     assert.equal(revisionState(entries[0], true), '');
   }
   assert.deepEqual(getArgs('a.txt', { latest: 'b1' }), ['get', '--', 'a.txt']);
+});
+
+test('an unpushed change with no revision number starts from the last published commit', () => {
+  const entries = [
+    entry({ commit: 'mine', revision: null, published: false }),
+    entry({ commit: 'c1', revision: null, published: true }),
+  ];
+  assert.equal(publishedBase(['local_commit'], entries), 'c1');
+  assert.equal(publishedBase(['local_commit', 'behind'], entries), undefined);
+  assert.equal(publishedBase(['local_commit'], entries.slice(0, 1)), undefined);
+  assert.equal(publishedBase(['local_commit'], [entry({ published: true, deleted: true })]), undefined);
 });
