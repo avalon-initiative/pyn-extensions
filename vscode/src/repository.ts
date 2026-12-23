@@ -247,14 +247,19 @@ export class Repository implements vscode.Disposable {
     if (rel === undefined) return undefined;
     if (this.serverless) return this.committedAt(rel, this.letterOf(rel)?.kind);
     const rev = this.states.get(rel)?.revision;
-    if (rev === null || rev === undefined) return undefined;
-    return baseUri(this.root, rel, rev);
+    return rev ? baseUri(this.root, rel, rev) : this.headBase(rel, this.letterOf(rel)?.kind);
   }
 
   baseOf(change: Change): vscode.Uri | undefined {
     if (this.serverless) return this.committedAt(change.path, change.kind);
-    if (change.revision === null || change.kind === 'untracked' || change.kind === 'added') return undefined;
-    return baseUri(this.root, change.path, change.revision);
+    if (change.kind === 'untracked' || change.kind === 'added') return undefined;
+    return change.revision ? baseUri(this.root, change.path, change.revision) : this.headBase(change.path, change.kind);
+  }
+
+  // Without a revision number the base is the HEAD commit, which does not hold a file that is staged as added.
+  private headBase(rel: string, kind?: ChangeKind): vscode.Uri | undefined {
+    const added = this.status.files.some((f) => f.path === rel && f.staged === 'added');
+    return added ? undefined : this.committedAt(rel, kind);
   }
 
   private committedAt(rel: string, kind?: ChangeKind): vscode.Uri | undefined {
@@ -263,8 +268,8 @@ export class Repository implements vscode.Disposable {
   }
 
   headOf(change: Change): vscode.Uri | undefined {
-    if (change.head === null || change.head === undefined) return undefined;
-    return baseUri(this.root, change.path, change.head);
+    if (change.head) return baseUri(this.root, change.path, change.head);
+    return change.content ? refUri(this.root, change.path, { latest: change.content }) : undefined;
   }
 
   // The file as committed at HEAD; undefined when the CLI cannot read a commit or does not name HEAD.

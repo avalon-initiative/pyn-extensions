@@ -241,3 +241,16 @@ test('nothing from a commit reaches appendMarkdown', () => {
 test('a branch name that starts with a dash is refused', () => {
   assert.match(branchNameError('-x', []) ?? '', /cannot start with/);
 });
+
+test('a published version with no revision number is read by its commit', () => {
+  for (const revision of [null, 0]) {
+    const entries = [
+      entry({ commit: 'c2', revision, published: true, mode: 'shared' }),
+      entry({ commit: 'c1', revision: 1, published: true, mode: 'exclusive' }),
+    ];
+    assert.equal(numberedPath(entries), false);
+    assert.deepEqual(fileRevisions(entries, true).map((r) => r.ref), [{ commit: 'c2' }, { revision: 1 }]);
+    assert.equal(revisionState(entries[0], true), '');
+  }
+  assert.deepEqual(getArgs('a.txt', { latest: 'b1' }), ['get', '--', 'a.txt']);
+});

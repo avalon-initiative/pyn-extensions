@@ -1,6 +1,6 @@
 // Branches and history from `branch --json` and `log --json` (docs/cli-json.md in pyn); no vscode import.
 
-import { Changes, MarkdownSink } from './model';
+import { Changes, MarkdownSink, revisionNumber } from './model';
 
 export interface Branch {
   name: string;
@@ -138,8 +138,9 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   return 'now';
 }
 
-// A file's content by published revision (`get --rev`) or by commit (`get --commit`, for unpublished commits).
-export type FileRef = { revision: number } | { commit: string };
+// A file's content by published revision (`get --rev`), by commit (`get --commit`), or the server's newest (`get`),
+// where `latest` is its content id so that each version has its own document.
+export type FileRef = { revision: number } | { commit: string } | { latest: string };
 
 export interface FileRevision {
   entry: LogEntry;
@@ -155,14 +156,15 @@ export interface FileRevision {
 // Numbered when the newest published revision is exclusive, as `pyn log` decides; a CLI without `mode` numbers every path.
 export function numberedPath(entries: readonly LogEntry[]): boolean {
   if (entries.every((e) => e.mode === undefined)) return true;
-  const newest = entries.find((e) => e.published && typeof e.revision === 'number');
+  const newest = entries.find((e) => e.published);
   return newest?.mode === 'exclusive';
 }
 
 export function fileRevisions(entries: readonly LogEntry[], local = false): FileRevision[] {
   const readable = (e: LogEntry | undefined): FileRef | undefined => {
     if (!e || e.deleted) return undefined;
-    if (e.published) return typeof e.revision === 'number' ? { revision: e.revision } : undefined;
+    const revision = e.published ? revisionNumber(e.revision) : null;
+    if (revision !== null) return { revision };
     return local ? { commit: e.commit } : undefined;
   };
   const numbered = numberedPath(entries);
@@ -183,7 +185,7 @@ export function refLabel(ref: FileRef, commit: string, numbered: boolean): strin
 // The hover's state after the hash: unpushed, deleted, or the revision number of a numbered path.
 export function revisionState(entry: LogEntry, numbered: boolean): string {
   if (!entry.published) return 'Not pushed yet';
-  const rev = numbered && typeof entry.revision === 'number' ? entry.revision : undefined;
+  const rev = (numbered && revisionNumber(entry.revision)) || undefined;
   if (entry.deleted) return rev === undefined ? 'Deleted' : `Deleted in revision ${rev}`;
   return rev === undefined ? '' : `Revision ${rev}`;
 }
@@ -211,7 +213,8 @@ export function detachArgs(commit: string, force = false): string[] {
 }
 
 export function getArgs(rel: string, ref: FileRef): string[] {
-  return ['get', ...('revision' in ref ? ['--rev', String(ref.revision)] : ['--commit', ref.commit]), '--', rel];
+  const version = 'revision' in ref ? ['--rev', String(ref.revision)] : 'commit' in ref ? ['--commit', ref.commit] : [];
+  return ['get', ...version, '--', rel];
 }
 
 // Changes when the branch, its head, or what is to publish or fetch does.

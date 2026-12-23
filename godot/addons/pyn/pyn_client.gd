@@ -92,8 +92,9 @@ func status(paths: Array) -> Dictionary:
 
 
 ## With `base` the server refuses (`stale_base`) when it has another revision, and the copy is never brought up to date.
+## `base` is 0 for a file with no revision number, which is a shared one: the server refuses to lock it.
 func lock(path: String, base: int) -> Dictionary:
-	return run(["lock", "--base", str(base)], [path])
+	return run(["lock"] + (["--base", str(base)] if base > 0 else []), [path])
 
 
 func unlock(path: String) -> Dictionary:
@@ -126,13 +127,17 @@ static func parse(exit_code: int, stdout: String) -> Dictionary:
 	return {"ok": true, "data": data}
 
 
-## to_key() -> revision on the server, from `pyn files --json`.
+## to_key() -> revision on the server, from `pyn files --json`; 0 for a file with no revision number.
 static func revisions(files_doc: Dictionary, prefix: String) -> Dictionary:
 	var found := {}
 	for entry in files_doc.get("files", []):
-		if entry.get("revision") != null:
-			found[to_key(entry.path, prefix)] = int(entry.revision)
+		found[to_key(entry.path, prefix)] = number(entry.get("revision"))
 	return found
+
+
+## A shared file has no revision: the CLI says null, or 0 in places.
+static func number(revision) -> int:
+	return 0 if revision == null else int(revision)
 
 
 ## The files of a `status --json` document whose copy is not the server's newest revision. `on_server` is revisions().
@@ -141,10 +146,10 @@ static func outdated(status_doc: Dictionary, on_server: Dictionary, prefix: Stri
 	for entry in status_doc.get("files", []):
 		var key := to_key(entry.path, prefix)
 		var states: Array = entry.get("states", [])
-		var revision = entry.get("revision")
+		var revision := number(entry.get("revision"))
 		# A copy pyn does not track is of an unknown version
 		if "behind" in states or "untracked" in states or entry.get("staged", "") == "added" \
-				or (revision != null and revision < on_server.get(key, 0)):
+				or (revision > 0 and revision < on_server.get(key, 0)):
 			found.append(key)
 	return found
 

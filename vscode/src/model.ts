@@ -33,6 +33,8 @@ export interface FileEntry {
   path: string;
   mode: Mode;
   revision: number | null;
+  // Blob id of the newest version; absent from older servers.
+  content?: string;
   lock: LockInfo | null;
 }
 
@@ -44,6 +46,8 @@ export interface Change {
   mode: Mode;
   revision: number | null;
   head?: number | null;
+  // An incoming file's content id on the server, set when it has no revision number.
+  content?: string;
 }
 
 export interface Changes {
@@ -55,22 +59,29 @@ export interface Changes {
   outgoing: Change[];
 }
 
+// A shared file has no revision (null, or 0 from some CLI output), so it says nothing about whether the file exists.
+export function revisionNumber(revision: number | null | undefined): number | null {
+  return revision || null;
+}
+
 // `files` is the server listing; an incoming change's `head` is the server's revision of the path.
 export function changesOf(status: StatusDoc, files: FileEntry[] = [], serverless = false): Changes {
   const out: Changes = { staged: [], working: [], merge: [], incoming: [], outgoing: [] };
   const server = new Map(files.map((f) => [f.path, f]));
   for (const f of status.files) {
-    const base = { path: f.path, mode: f.mode, revision: f.revision };
+    const revision = revisionNumber(f.revision);
+    const base = { path: f.path, mode: f.mode, revision };
     if (f.states.includes('unmerged')) {
       out.merge.push({ ...base, kind: 'conflict' });
       continue;
     }
     // A file only the server has is `new` with no revision here, and nothing staged for it.
-    const onServer = !serverless && f.states.includes('new') && f.staged === '-' && f.revision === null && server.has(f.path);
+    const onServer = !serverless && f.states.includes('new') && f.staged === '-' && revision === null && server.has(f.path);
     if (!serverless && (f.states.includes('behind') || onServer)) {
-      const head = server.get(f.path)?.revision ?? null;
-      const kind: ChangeKind = f.revision === null ? 'added' : head === null ? 'deleted' : 'modified';
-      out.incoming.push({ ...base, kind, head });
+      const there = server.get(f.path);
+      const head = revisionNumber(there?.revision);
+      const kind: ChangeKind = onServer ? 'added' : there ? 'modified' : 'deleted';
+      out.incoming.push({ ...base, kind, head, ...(head === null && there?.content ? { content: there.content } : {}) });
     }
     if (!serverless && f.states.includes('local_commit')) out.outgoing.push({ ...base, kind: 'committed' });
     if (f.staged !== '-') {
@@ -136,13 +147,13 @@ export function pathStates(files: FileEntry[], status: StatusDoc, me: string, se
       unpushed,
     });
   };
-  for (const f of files) put(f.path, f.mode, f.lock, f.revision, false, false);
+  for (const f of files) put(f.path, f.mode, f.lock, revisionNumber(f.revision), false, false);
   for (const f of status.files) {
     const needsLock = f.states.includes('needs_lock') || f.states.includes('blocked_by_lock');
     const known = out.get(f.path);
     if (f.states.includes('deleted_locally') && !known) continue;
     const mode = f.mode === '-' ? (known?.mode ?? '-') : f.mode;
-    put(f.path, mode, f.lock ?? null, f.revision ?? known?.revision ?? null, needsLock, f.states.includes('needs_resolve'), f.states.includes('local_commit'));
+    put(f.path, mode, f.lock ?? null, revisionNumber(f.revision) ?? known?.revision ?? null, needsLock, f.states.includes('needs_resolve'), f.states.includes('local_commit'));
   }
   return out;
 }
