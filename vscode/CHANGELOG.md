@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Ready for servers that give shared files no revision numbers: their incoming changes, diffs and Timeline versions
+  no longer depend on one.
+
 ## 0.2.1
 
 Teamwork on one branch no longer needs a terminal: Pull is here, and Sync works when you and a teammate both have commits.

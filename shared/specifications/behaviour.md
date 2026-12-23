@@ -72,6 +72,12 @@ In a public repository, someone without a role gets locks with only a `path`: sh
   bit, so it does not show that an exclusive file is not yours. Such an editor must warn by itself, at the first edit and at
   the save, and never hold or redirect the save.
 
+## Revision numbers
+
+A shared file has no revision number: `revision` is null (treat 0 the same). That says nothing about whether the file is
+new or exists. `files` lists what the server has, `states` and `staged` say what changed, and a shared file's version is
+named by its commit (`log --json`, `get --commit`) or told apart by `content` in `files`.
+
 ## Errors
 
 A failure is a document `{"version": 1, "error": {"code", "message", ...}}` and a non-zero exit. Branch on `code`, show

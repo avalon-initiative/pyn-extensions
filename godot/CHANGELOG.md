@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Ready for servers that give shared files no revision numbers: locking is not refused or misreported because of it.
+
 ## 0.1.0
 
 First release. PYN for Godot shows who holds which exclusive file and warns you before you work on one you do not hold, so

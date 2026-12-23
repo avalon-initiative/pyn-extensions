@@ -27,6 +27,9 @@
           "file_mode": {
             "type": "string"
           },
+          "content": {
+            "type": "string"
+          },
           "lock": {
             "anyOf": [
               {

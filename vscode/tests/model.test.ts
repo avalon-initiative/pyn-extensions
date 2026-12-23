@@ -121,7 +121,7 @@ test('incoming changes carry the server revision', () => {
     c.incoming.map((x) => [x.path, x.kind, x.revision, x.head]),
     [
       ['a.txt', 'modified', 1, 3],
-      ['new.txt', 'added', null, 1],
+      ['new.txt', 'modified', null, 1],
       ['gone.txt', 'deleted', 2, null],
     ],
   );
@@ -489,4 +489,22 @@ test('update stops for a changed file that has a newer version, and for nothing 
   assert.match(updateBlock(state([], [], ['a']), ['a']) ?? '', /of a,/);
   assert.equal(updateBlock(state(['x'], ['y'], ['a']), []), undefined);
   assert.equal(updateBlock({ ...state([], [], ['a']), working: [c('a', 'untracked')] }, []), undefined);
+});
+
+test('a shared file with no revision number is not read as added or deleted', () => {
+  for (const none of [null, 0]) {
+    const doc = status([
+      { path: 'a.txt', revision: none, states: ['behind'] },
+      { path: 'from-bob.txt', revision: none, states: ['new'] },
+      { path: 'gone.txt', revision: none, states: ['behind'] },
+    ]);
+    const c = changesOf(doc, [
+      { path: 'a.txt', mode: 'shared', revision: none, content: 'b1', lock: null },
+      { path: 'from-bob.txt', mode: 'shared', revision: none, content: 'b2', lock: null },
+    ]);
+    assert.deepEqual(
+      c.incoming.map((x) => [x.path, x.kind, x.revision, x.head, x.content]),
+      [['a.txt', 'modified', null, null, 'b1'], ['from-bob.txt', 'added', null, null, 'b2'], ['gone.txt', 'deleted', null, null, undefined]],
+    );
+  }
 });

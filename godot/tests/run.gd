@@ -190,12 +190,16 @@ func _test_outdated() -> void:
 		entry.call("game/added.tscn", [], null, "added"),
 		entry.call("game/edited.tscn", ["modified"], 2),
 		entry.call("game/commit.tscn", ["local_commit", "needs_lock"], null),
+		entry.call("game/shared.gd", ["modified"], null),
+		entry.call("game/zero.gd", ["modified"], 0),
 	]}
-	var server := {"res://gone.tscn": 2, "res://edited.tscn": 2, "res://commit.tscn": 2}
+	var server := {"res://gone.tscn": 2, "res://edited.tscn": 2, "res://commit.tscn": 2, "res://shared.gd": 0, "res://zero.gd": 2}
 	expect(PynClient.outdated(doc, server, "game/") == ["res://behind.tscn", "res://both.tscn", "res://gone.tscn", "res://unknown.tscn", "res://added.tscn"], "tells the copies that are not the newest: %s" % [PynClient.outdated(doc, server, "game/")])
 	expect(PynClient.outdated({}, {}, "").is_empty(), "nothing listed is nothing outdated")
 	var files: Dictionary = PynClient.parse(0, example("files.sample.json")).data
 	expect(PynClient.revisions(files, "").get("res://art/enemy.png") is int, "reads revisions as whole numbers")
+	var unnumbered := {"files": [{"path": "a.gd", "revision": null}, {"path": "b.gd", "revision": 0}]}
+	expect(PynClient.revisions(unnumbered, "") == {"res://a.gd": 0, "res://b.gd": 0}, "a file with no revision number is still on the server")
 
 
 ## A script in the temporary folder that stands in for the CLI.
