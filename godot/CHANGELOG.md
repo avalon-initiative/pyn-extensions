@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
+
+Update before your server moves to pyn 0.4.8.
 
 - Ready for servers that give shared files no revision numbers: locking is not refused or misreported because of it.
 
