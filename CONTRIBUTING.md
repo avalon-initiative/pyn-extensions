@@ -45,6 +45,7 @@ on it. For anything larger, or an extension that has not been started, open an i
 - Title: `[#<issue>] - <short description>`, with `Closes #<issue>` in the body.
 - Signing your commits is encouraged, not required: it lets people check that a commit really is yours.
 - Run `make check` and your extension's tests, and add tests for what you change.
+- An `outside report` or `sensitive change` label asks the reviewer to look closer; it blocks nothing.
 
 Branching, review and conduct follow the
 [organization's contributing guide](https://github.com/avalon-initiative/.github/blob/main/CONTRIBUTING.md).
