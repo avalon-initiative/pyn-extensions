@@ -1,0 +1,32 @@
+# Labels community contributions and pull requests that touch these paths.
+name: Contribution Triage
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  call:
+    permissions:
+      issues: write
+      pull-requests: write
+    uses: avalon-initiative/.github/.github/workflows/contribution-triage.yml@main
+    with:
+      sensitive-paths: |
+        .github/**
+        scripts/**
+        **/scripts/**
+        Makefile
+        **/package.json
+        **/package-lock.json
+        vscode/src/cli.ts
+        vscode/src/repository.ts
+        vscode/src/extension.ts
+        godot/addons/pyn/pyn_client.gd
+        godot/addons/pyn/lock_service.gd
