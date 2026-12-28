@@ -38,7 +38,7 @@ Add it: [adding an editor or engine](docs/new-extension.md).
 
 Pick one labelled [`help wanted`](https://github.com/avalon-initiative/pyn-extensions/labels/help%20wanted) or
 [`good first issue`](https://github.com/avalon-initiative/pyn-extensions/labels/good%20first%20issue) and comment `/claim`
-on it. For anything larger, or an extension that has not been started, open an issue first so the approach can be agreed.
+on it. Only issues also labelled `status: ready` can be claimed. For anything larger, or an extension that has not been started, open an issue first so the approach can be agreed.
 
 ## Open a pull request
 
