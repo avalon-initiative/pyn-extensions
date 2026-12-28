@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
+
+Update before your server moves to pyn 0.4.8.
 
 - Ready for servers that give shared files no revision numbers: their incoming changes, diffs and Timeline versions
   no longer depend on one.
