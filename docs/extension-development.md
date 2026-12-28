@@ -35,7 +35,8 @@ must be outside any git checkout: inside one, `pyn` works on that git repository
 - A `vscode-v*` tag attaches the `.vsix` to a GitHub release and publishes it to the Visual Studio Marketplace, through
   Trusted Publishing (no stored token). The Marketplace trusts the workflow by name: renaming `vscode-publish.yml` breaks it.
   With the repository variable `OPENVSX_PUBLISH` set to `true` it also publishes to Open VSX the same way, once the
-  workflow is registered as a trusted publisher of the `avalon-initiative` namespace there.
+  workflow is registered there as the trusted publisher of `avalon-initiative.pyn`. Registration needs a first version
+  published with an access token.
 - A `godot-v*` tag runs `make check-godot-package` on Godot 4.6 and 4.8, then attaches `pyn-godot-<version>.zip` and its
   `SHA256SUMS.txt` to a GitHub release. The zip holds only `addons/pyn/`, with a LICENSE and a short README, and is the same
   file `make package-godot` builds locally (reproducible: fixed order and timestamps). Nothing is uploaded to the Godot
